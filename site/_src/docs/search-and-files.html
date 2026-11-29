@@ -1,0 +1,85 @@
+<!-- title: Search and files; group: Using Leyra; order: 4; description: Full-text search over pages and entries, and how file uploads and downloads work. -->
+
+<h2>Search</h2>
+<p>
+  Press <kbd data-mod-key>Ctrl K</kbd> anywhere in the app to search. Results include pages (by title and text) and database entries (by
+  title and property values), with the matching words highlighted. Typos are tolerated.
+</p>
+
+<h3>Results only include what you can open</h3>
+<p>
+  Access is filtered on the server before results are returned, never in the browser. Your query is limited to the workspaces you belong
+  to, plus any pages or databases shared with you directly as a guest. If you search inside one workspace, results come from that
+  workspace only.
+</p>
+
+<h3>How long until something is searchable</h3>
+<p>
+  Page text is indexed after the page is snapshotted, which happens a few seconds after you stop typing. Indexing is debounced by
+  2 seconds per page or entry, so a burst of edits causes one reindex. Archiving or deleting removes the item from the index.
+</p>
+
+<h3>Running without Meilisearch</h3>
+<p>
+  Set <code>SEARCH_ENABLED=false</code> and Leyra uses an in-memory index instead. It's handy for development and tests, but it's empty after
+  every restart, so use Meilisearch for anything real.
+</p>
+
+<h3>Search API</h3>
+<div class="code"><pre><code><span class="c-prompt">$ </span>curl "http://localhost:3000/api/v1/search?q=roadmap&amp;limit=10" -H "authorization: Bearer $TOKEN"</code></pre></div>
+<p>
+  <code>limit</code> defaults to 20 and is capped at 50. Use <code>offset</code> to page through results and <code>workspaceId</code> to
+  search one workspace. Each hit includes its <code>kind</code> (<code>page</code> or <code>entry</code>), title, snippet and workspace.
+</p>
+
+<h2 id="files">Files</h2>
+<p>
+  Files never pass through the API. The browser uploads straight to MinIO or another S3-compatible store using a short-lived signed URL,
+  and the API only keeps track of them.
+</p>
+
+<h3>Upload flow</h3>
+<ol class="steps">
+  <li>
+    <p class="step-title">Ask for an upload URL</p>
+    <p>
+      <code>POST /files/sign</code> with the workspace, file name, type and size. The API checks that you're an editor and that the file is
+      under <code>MAX_UPLOAD_BYTES</code> (25 MiB by default). It records a <em>pending</em> file and returns a signed <code>PUT</code> URL.
+    </p>
+  </li>
+  <li>
+    <p class="step-title">Upload to storage</p>
+    <p>The browser sends the file directly to that URL. The signature includes the content type, so it can't be swapped afterwards.</p>
+  </li>
+  <li>
+    <p class="step-title">Finalise</p>
+    <p><code>POST /files/metadata</code> with the object key. The API checks that the object exists, then marks the file <em>ready</em>.</p>
+  </li>
+</ol>
+<div class="code"><div class="code-title">Response from POST /files/sign</div><pre><code>{
+  <span class="c-key">"fileId"</span>: <span class="c-str">"6f1c…"</span>,
+  <span class="c-key">"key"</span>: <span class="c-str">"&lt;workspace&gt;/&lt;file&gt;/report.pdf"</span>,
+  <span class="c-key">"url"</span>: <span class="c-str">"http://localhost:9000/files/…?X-Amz-Signature=…"</span>,
+  <span class="c-key">"method"</span>: <span class="c-str">"PUT"</span>,
+  <span class="c-key">"headers"</span>: { <span class="c-key">"content-type"</span>: <span class="c-str">"application/pdf"</span> },
+  <span class="c-key">"expiresAt"</span>: <span class="c-str">"2026-11-29T12:10:00.000Z"</span>
+}</code></pre></div>
+
+<h3>Downloads</h3>
+<p>
+  <code>GET /files/:id/download</code> returns a signed download URL. <code>GET /files/:id/content</code> redirects to one, which is how
+  images display inline in pages. Signed URLs expire after <code>MINIO_EXPIRES</code> seconds (10 minutes by default).
+</p>
+
+<h3>Safety and cleanup</h3>
+<ul>
+  <li>HTML, SVG and JavaScript uploads are stored as <code>application/octet-stream</code>, so a browser downloads them instead of running them.</li>
+  <li>An hourly job deletes uploads still pending after 24 hours, both the object and its record.</li>
+  <li>Editors can upload and delete files. Every workspace member can read them.</li>
+</ul>
+<div class="callout warn">
+  <p>
+    Browsers sign requests against <code>MINIO_PUBLIC_ENDPOINT</code>, so that address must be reachable from your users' machines, not
+    just from the API container. If uploads hang or fail with a signature error, check this first.
+  </p>
+</div>

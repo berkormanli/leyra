@@ -1,0 +1,101 @@
+<!-- title: Workspaces and permissions; group: Using Leyra; order: 5; description: Workspaces, members and roles, guest access, sign-in and sessions, and the audit log. -->
+<p>
+  Everything in Leyra lives in a <strong>workspace</strong>. A workspace has members, each with one role, and holds a tree of pages and
+  databases. A person can belong to any number of workspaces.
+</p>
+
+<h2>Creating a workspace</h2>
+<p>
+  Anyone signed in can create a workspace. They become its owner, and it starts with a "Getting started" page. Slugs are unique. If you
+  don't give one, Leyra generates a free one from the name. Asking for a specific slug that's already taken returns <code>409</code>.
+</p>
+
+<h2>Roles</h2>
+<p>Roles are ranked. Each role can do everything the roles below it can.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Role</th><th>Can</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Owner</strong></td><td>Everything, including granting or changing the owner role and deleting the workspace</td></tr>
+    <tr><td><strong>Admin</strong></td><td>Rename the workspace, manage members, share pages with guests, read the audit log, install and manage plugins</td></tr>
+    <tr><td><strong>Editor</strong></td><td>Create, edit and delete pages, databases, properties, entries, views, templates and automations, and upload files</td></tr>
+    <tr><td><strong>Commenter</strong></td><td>Read everything. Currently the same as viewer, because comments aren't built yet.</td></tr>
+    <tr><td><strong>Viewer</strong></td><td>Read pages and databases, search, and see who's online</td></tr>
+  </tbody>
+</table></div>
+<ul>
+  <li>Only owners can make someone an owner or change an owner's role.</li>
+  <li>The last owner can't be removed or demoted. The request returns <code>409</code>.</li>
+  <li>Any member can leave a workspace on their own.</li>
+  <li>Permanently deleting a page is limited to admins and the person who created it.</li>
+</ul>
+
+<h2>Inviting people</h2>
+<p>
+  Admins invite by email. If the address doesn't have an account yet, Leyra creates a passwordless one, and that person signs in with a
+  magic link. Invite through the members screen in workspace settings, or with the API:
+</p>
+<div class="code"><pre><code><span class="c-prompt">$ </span>curl -X POST http://localhost:3000/api/v1/workspaces/$WS/members \
+    -H "authorization: Bearer $TOKEN" -H "content-type: application/json" \
+    -d '{ "email": "deniz@example.com", "role": "editor" }'</code></pre></div>
+
+<h2>Guests</h2>
+<p>
+  To share one page with someone outside the workspace, an admin grants them a role on that page. The grant covers all of its subpages too.
+  Databases can be shared the same way. Guests see only what's been shared with them, in the sidebar and in search.
+</p>
+<div class="callout">
+  <p>
+    If you can't see something, the API returns <code>404</code>, exactly as if it didn't exist. If you can see it but your role is too low,
+    you get <code>403</code>. The API never confirms that a page you have no access to exists.
+  </p>
+</div>
+<p>Public share links, readable by anyone with the URL, are not supported.</p>
+
+<h2 id="authentication">Signing in</h2>
+<p>There are two ways to sign in:</p>
+<ul>
+  <li><strong>Email and password.</strong> Passwords must be at least 8 characters and are hashed with argon2id.</li>
+  <li><strong>Magic link.</strong> Leyra emails a single-use link that's valid for 15 minutes.</li>
+</ul>
+<p>
+  Changing your password signs you out everywhere else. The auth endpoints are rate limited to 20 requests a minute by default.
+</p>
+
+<h3>Sessions and tokens</h3>
+<p>Signing in gives you two tokens:</p>
+<dl class="defs">
+  <dt>Access token</dt>
+  <dd>A JWT valid for 15 minutes. The web app keeps it in memory only. It's also set as the httpOnly <code>leyra_access</code> cookie.</dd>
+  <dt>Refresh token</dt>
+  <dd>
+    An opaque token valid for 7 days, stored hashed on the server and set as the httpOnly <code>leyra_refresh</code> cookie. It's scoped to
+    <code>/api/v1/auth</code>, so it's only ever sent to the auth endpoints.
+  </dd>
+</dl>
+<p>
+  Each refresh issues a new refresh token and invalidates the old one. If an old refresh token is ever used again, which suggests it was
+  stolen, Leyra revokes every token descended from the same sign-in. Both the attacker and the real user are signed out.
+</p>
+
+<h3>Calling the API</h3>
+<p>
+  Send <code>Authorization: Bearer &lt;token&gt;</code>, or rely on the cookie. Requests that change something and authenticate with the
+  cookie must also send an <code>x-leyra-client</code> header with any value. Browsers won't add custom headers to cross-site requests,
+  so this blocks cross-site request forgery.
+</p>
+
+<h2 id="audit-log">Audit log</h2>
+<p>
+  Leyra records who did what, and when. Admins can read the log in workspace settings or through <code>GET /workspaces/:id/audit</code>,
+  newest first, with <code>limit</code> and <code>before</code> for paging. Recorded actions include:
+</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Area</th><th>Actions</th></tr></thead>
+  <tbody>
+    <tr><td>Sign-in</td><td class="wrap"><code>auth.register</code>, <code>auth.login</code>, <code>auth.magic_login</code></td></tr>
+    <tr><td>Workspace and members</td><td class="wrap"><code>workspace.create</code>, <code>workspace.update</code>, <code>workspace.delete</code>, <code>member.invite</code>, <code>member.role_change</code></td></tr>
+    <tr><td>Pages and sharing</td><td class="wrap"><code>page.create</code>, <code>page.update</code>, <code>page.archive</code>, <code>page.restore</code>, <code>page.delete</code>, <code>page.version_restore</code>, <code>permission.grant</code>, <code>permission.revoke</code></td></tr>
+    <tr><td>Databases</td><td class="wrap"><code>database.*</code>, <code>property.*</code>, <code>entry.*</code>, <code>view.*</code></td></tr>
+    <tr><td>Everything else</td><td class="wrap"><code>file.upload</code>, <code>file.delete</code>, <code>template.*</code>, <code>automation.*</code>, <code>plugin.install</code>, <code>plugin.update</code>, <code>plugin.uninstall</code></td></tr>
+  </tbody>
+</table></div>

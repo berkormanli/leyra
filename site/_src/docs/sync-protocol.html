@@ -1,0 +1,109 @@
+<!-- title: Sync protocol; group: Reference; order: 2; description: The WebSocket protocol between clients and the sync server: connecting, messages, presence and recovery. -->
+<p>
+  The sync server listens on port 3001 by default. Clients open one WebSocket per document. Every frame is a JSON envelope with a
+  <code>type</code> field, and Yjs updates travel base64-encoded in <code>payload</code>. The message types are defined once, in
+  <code>packages/shared/src/protocol.ts</code>, and used by both the server and the web app.
+</p>
+
+<h2>Connecting</h2>
+<div class="code"><pre><code>ws://&lt;sync-host&gt;/sync?docId=&lt;docId&gt;&amp;token=&lt;access token&gt;</code></pre></div>
+<p>The access token can also come from the <code>leyra_access</code> cookie. <code>docId</code> names the room:</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>docId</th><th>Room for</th></tr></thead>
+  <tbody>
+    <tr><td><code>page:&lt;id&gt;</code></td><td>A page's Yjs document, presence and change notices</td></tr>
+    <tr><td><code>db:&lt;id&gt;</code></td><td>A database: presence, view switching and change notices. Entries themselves are read and written over REST.</td></tr>
+    <tr><td><code>workspace:&lt;id&gt;</code></td><td>Sidebar changes for a workspace</td></tr>
+  </tbody>
+</table></div>
+<p>
+  The server checks the token and your access to that document before accepting the upgrade. A missing token returns 401, no access
+  returns the usual 403 or 404, and a malformed <code>docId</code> returns 400.
+</p>
+
+<h2>Messages</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Direction</th><th>Message</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td>server → client</td><td class="wrap"><code>{type: "ready", docId, clientId, role, readOnly, persistent}</code></td><td class="wrap">Connection accepted. Viewers and commenters get <code>readOnly: true</code>.</td></tr>
+    <tr><td>server → client</td><td class="wrap"><code>{type: "sync", initial: true, payload, stateVector}</code></td><td class="wrap">The full document on join, plus the server's state vector</td></tr>
+    <tr><td>both ways</td><td class="wrap"><code>{type: "sync", payload}</code></td><td class="wrap">An incremental Yjs update. The server stores it as a delta and relays it.</td></tr>
+    <tr><td>client → server</td><td class="wrap"><code>{type: "awareness", payload}</code></td><td class="wrap">Your presence state</td></tr>
+    <tr><td>server → client</td><td class="wrap"><code>{type: "awareness", states, removed?}</code></td><td class="wrap">Everyone's presence, with ids of clients that left</td></tr>
+    <tr><td>client → server</td><td class="wrap"><code>{type: "view_select", viewId}</code></td><td class="wrap">You switched database views</td></tr>
+    <tr><td>server → client</td><td class="wrap"><code>{type: "view_select", viewId, actorId, actorName, server: true, serverTime}</code></td><td class="wrap">Someone switched views</td></tr>
+    <tr><td>server → client</td><td class="wrap"><code>{type: "doc_changed", reason, entityId?}</code></td><td class="wrap">Something changed over REST: page details, entries, views or the sidebar. Refetch it.</td></tr>
+    <tr><td>client → server</td><td><code>{type: "ping"}</code></td><td>Keep-alive</td></tr>
+    <tr><td>server → client</td><td><code>{type: "pong", serverTime}</code></td><td>Keep-alive reply</td></tr>
+    <tr><td>server → client</td><td><code>{type: "error", message}</code></td><td>Something went wrong with the last message</td></tr>
+  </tbody>
+</table></div>
+
+<h2>Joining and recovering</h2>
+<ol>
+  <li>The client connects and receives <code>ready</code>.</li>
+  <li>
+    The server sends <code>sync</code> with <code>initial: true</code>. The payload is the latest snapshot plus any deltas after it, and
+    <code>stateVector</code> says what the server already has.
+  </li>
+  <li>
+    The client applies the payload, then replies with <code>Y.encodeStateAsUpdate(doc, serverStateVector)</code>. That's exactly the set of
+    updates the server is missing, usually edits made offline. If there are none, the update is empty.
+  </li>
+  <li>From then on, both sides exchange incremental <code>sync</code> messages.</li>
+</ol>
+<div class="code"><div class="code-title">Minimal client</div><pre><code>import * as Y from "yjs";
+
+const doc = new Y.Doc();
+const ws = new WebSocket(`ws://localhost:3001/sync?docId=page:${pageId}&amp;token=${token}`);
+const b64 = (u8) =&gt; btoa(String.fromCharCode(...u8));
+const unb64 = (s) =&gt; Uint8Array.from(atob(s), (c) =&gt; c.charCodeAt(0));
+
+ws.onmessage = (event) =&gt; {
+  const msg = JSON.parse(event.data);
+  if (msg.type !== "sync") return;
+  Y.applyUpdate(doc, unb64(msg.payload), "remote");
+  if (msg.initial) {
+    <span class="c-dim">// Send back only what the server doesn't have yet.</span>
+    const missing = Y.encodeStateAsUpdate(doc, unb64(msg.stateVector));
+    ws.send(JSON.stringify({ type: "sync", payload: b64(missing) }));
+  }
+};
+
+doc.on("update", (update, origin) =&gt; {
+  if (origin !== "remote" &amp;&amp; ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: "sync", payload: b64(update) }));
+  }
+});</code></pre></div>
+<p>
+  This sketch skips reconnecting, IndexedDB persistence and awareness. The web app's full client is in
+  <code>apps/frontend/src/lib/editor/y-transport.ts</code> and <code>collab.ts</code>.
+</p>
+
+<h2>Document layout</h2>
+<p>
+  A page document holds one array, <code>doc.getArray("blocks")</code>. Each item is a <code>Y.Map</code> with <code>id</code>,
+  <code>type</code>, <code>text</code> (a <code>Y.Text</code>) and <code>props</code>. Inline formatting is stored as Markdown markers inside
+  the text, so caret positions map one-to-one onto Yjs offsets. Helpers for reading and writing this layout are in
+  <code>packages/shared/src/ydoc.ts</code>.
+</p>
+
+<h2>Presence</h2>
+<div class="code"><pre><code>{
+  <span class="c-key">"clientId"</span>: <span class="c-str">"…"</span>,
+  <span class="c-key">"user"</span>: { <span class="c-key">"id"</span>: <span class="c-str">"…"</span>, <span class="c-key">"name"</span>: <span class="c-str">"Ayla"</span>, <span class="c-key">"color"</span>: <span class="c-str">"#0b8a79"</span> },
+  <span class="c-key">"blockId"</span>: <span class="c-str">"b3"</span>,
+  <span class="c-key">"offset"</span>: <span class="c-num">14</span>,
+  <span class="c-key">"tool"</span>: <span class="c-num">null</span>,
+  <span class="c-key">"viewId"</span>: <span class="c-num">null</span>
+}</code></pre></div>
+<p>
+  The server fills in <code>user</code> from your token, whatever the client sends. Clients should throttle presence to about one update every
+  500 ms. The server drops updates that arrive less than 100 ms apart.
+</p>
+
+<h2>Read-only connections</h2>
+<p>
+  When <code>ready</code> says <code>readOnly: true</code>, the server ignores <code>sync</code> messages from that client. Presence still works,
+  so viewers appear in the list of who's on the page.
+</p>

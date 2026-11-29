@@ -1,0 +1,132 @@
+<!-- title: Configuration; group: Getting started; order: 3; description: Every environment variable Leyra reads, what it controls and the value it ships with. -->
+<p>
+  Leyra is configured entirely through environment variables. Copy <code>infra/.env.example</code> to <code>.env</code> at the repository
+  root for <code>bun run dev</code>, or to <code>infra/.env</code> for Docker Compose. The example file uses Compose service names as
+  hostnames. <code>bun run dev</code> rewrites <code>postgres</code>, <code>meilisearch</code> and <code>minio</code> to <code>localhost</code>.
+</p>
+
+<h2>Database</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
+  <tbody>
+    <tr><td><code>DRIZZLE_DATABASE_URL</code></td><td class="wrap"><code>postgres://postgres:postgres@postgres:5432/leyra</code></td><td>Connection string for the API, sync server, migrations and seeds</td></tr>
+    <tr><td><code>POSTGRES_URL</code></td><td class="wrap"><code>postgres://postgres:postgres@postgres:5432/leyra</code></td><td>Same database, for tools that read this name</td></tr>
+  </tbody>
+</table></div>
+
+<h2>Authentication</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
+  <tbody>
+    <tr><td><code>JWT_SECRET</code></td><td><code>changeme</code></td><td>Signs access tokens (HS256). Use a long random value anywhere but your own machine.</td></tr>
+    <tr><td><code>ACCESS_TOKEN_TTL</code></td><td><code>900</code></td><td>Access-token lifetime in seconds (15 minutes)</td></tr>
+    <tr><td><code>REFRESH_TOKEN_TTL</code></td><td><code>604800</code></td><td>Refresh-token lifetime in seconds (7 days)</td></tr>
+    <tr><td><code>SECURE_COOKIES</code></td><td><code>false</code></td><td>Mark auth cookies <code>Secure</code>. Set to <code>true</code> behind HTTPS.</td></tr>
+    <tr><td><code>MAGIC_LINK_DEV_EXPOSE</code></td><td><code>true</code></td><td>Return the magic-link URL in the API response. Development only.</td></tr>
+    <tr><td><code>APP_URL</code></td><td><code>http://localhost:5173</code></td><td>Public web-app address, used to build links in emails</td></tr>
+    <tr><td><code>CORS_ORIGINS</code></td><td><code>http://localhost:5173</code></td><td>Origins allowed to make credentialed requests to the API</td></tr>
+  </tbody>
+</table></div>
+
+<h2>Search</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
+  <tbody>
+    <tr><td><code>MEILI_HOST</code></td><td><code>http://meilisearch:7700</code></td><td>Meilisearch address</td></tr>
+    <tr><td><code>MEILI_MASTER_KEY</code></td><td><code>devkey</code></td><td>Meilisearch master key</td></tr>
+    <tr><td><code>SEARCH_ENABLED</code></td><td><code>true</code></td><td>Set to <code>false</code> to use an in-memory index instead of Meilisearch</td></tr>
+  </tbody>
+</table></div>
+
+<h2>File storage</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
+  <tbody>
+    <tr><td><code>STORAGE_DRIVER</code></td><td><code>s3</code></td><td><code>s3</code> for MinIO or any S3-compatible store, or <code>memory</code> to keep files in memory (tests only)</td></tr>
+    <tr><td><code>MINIO_ENDPOINT</code></td><td><code>http://minio:9000</code></td><td>Address the API uses to reach the bucket</td></tr>
+    <tr><td><code>MINIO_PUBLIC_ENDPOINT</code></td><td><code>http://localhost:9000</code></td><td>Address browsers use. Signed URLs are made for this host, so it must be reachable from users' machines.</td></tr>
+    <tr><td><code>MINIO_ACCESS_KEY</code> / <code>MINIO_SECRET_KEY</code></td><td><code>minio</code> / <code>minio123</code></td><td>Storage credentials</td></tr>
+    <tr><td><code>MINIO_BUCKET</code></td><td><code>files</code></td><td>Bucket name. Compose creates it on first start.</td></tr>
+    <tr><td><code>MINIO_EXPIRES</code></td><td><code>600</code></td><td>Lifetime of signed upload and download URLs, in seconds</td></tr>
+    <tr><td><code>MAX_UPLOAD_BYTES</code></td><td><code>26214400</code></td><td>Largest accepted upload (25 MiB)</td></tr>
+  </tbody>
+</table></div>
+
+<h2>Mail</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
+  <tbody>
+    <tr><td><code>SMTP_HOST</code></td><td><code>mailhog</code></td><td>SMTP server for magic links and automation emails</td></tr>
+    <tr><td><code>SMTP_PORT</code></td><td><code>1025</code></td><td>SMTP port</td></tr>
+    <tr><td><code>MAIL_FROM</code></td><td><code>Leyra &lt;no-reply@leyra.local&gt;</code></td><td>Sender address</td></tr>
+  </tbody>
+</table></div>
+
+<h2>Ports and public URLs</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
+  <tbody>
+    <tr><td><code>API_PORT</code></td><td><code>3000</code></td><td>REST API port</td></tr>
+    <tr><td><code>SYNC_PORT</code></td><td><code>3001</code></td><td>WebSocket sync port</td></tr>
+    <tr><td><code>PUBLIC_API_BASE</code></td><td><code>http://localhost:3000</code></td><td>API address the web app calls. Read at runtime, so you don't need to rebuild to change it.</td></tr>
+    <tr><td><code>PUBLIC_SYNC_URL</code></td><td><code>ws://localhost:3001</code></td><td>Sync address the web app connects to</td></tr>
+  </tbody>
+</table></div>
+<div class="callout warn">
+  <p>
+    The API reads <code>API_PORT</code> and never <code>PORT</code>. <code>PORT</code> belongs to the SvelteKit node adapter that serves
+    the web app, so setting it would move the web app, not the API.
+  </p>
+</div>
+<p>
+  If <code>PUBLIC_API_BASE</code> and <code>PUBLIC_SYNC_URL</code> are not set, the web app uses the host it was loaded from on ports
+  3000 and 3001.
+</p>
+
+<h2>Advanced settings</h2>
+<p>These aren't in the example file. The defaults suit most installs.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
+  <tbody>
+    <tr><td><code>MAGIC_LINK_TTL</code></td><td><code>900</code></td><td>Magic-link lifetime in seconds</td></tr>
+    <tr><td><code>AUTH_RATE_LIMIT</code></td><td><code>20</code></td><td>Requests per minute allowed to each auth endpoint, per client, per process</td></tr>
+    <tr><td><code>MINIO_REGION</code></td><td><code>us-east-1</code></td><td>Region used when signing storage requests</td></tr>
+    <tr><td><code>ORPHAN_TTL</code></td><td><code>86400</code></td><td>Seconds before an unfinished upload is cleaned up</td></tr>
+    <tr><td><code>SEARCH_DEBOUNCE_MS</code></td><td><code>2000</code></td><td>Wait after a change before reindexing it</td></tr>
+    <tr><td><code>SYNC_SNAPSHOT_EVERY</code></td><td><code>50</code></td><td>Updates between snapshots</td></tr>
+    <tr><td><code>SYNC_SNAPSHOT_INTERVAL_MS</code></td><td><code>30000</code></td><td>Snapshot interval while a page has unsaved changes</td></tr>
+    <tr><td><code>SYNC_SNAPSHOT_IDLE_MS</code></td><td><code>3000</code></td><td>Snapshot after edits pause for this long</td></tr>
+    <tr><td><code>SYNC_DELTA_RETENTION_DAYS</code></td><td><code>7</code></td><td>How long deltas are kept after being folded into a snapshot</td></tr>
+    <tr><td><code>SYNC_VERSION_INTERVAL_MS</code></td><td><code>600000</code></td><td>Minimum time between automatic page versions</td></tr>
+    <tr><td><code>SYNC_ROOM_IDLE_MS</code></td><td><code>60000</code></td><td>How long an empty room stays in memory</td></tr>
+    <tr><td><code>LOG_REQUESTS</code></td><td><code>true</code></td><td>Log one line per HTTP request. Off by default when <code>NODE_ENV=test</code>.</td></tr>
+  </tbody>
+</table></div>
+<p>
+  When <code>NODE_ENV=production</code>, <code>SECURE_COOKIES</code> defaults to <code>true</code> and <code>MAGIC_LINK_DEV_EXPOSE</code> to
+  <code>false</code>. Setting either explicitly overrides that.
+</p>
+
+<h2>Docker host ports</h2>
+<p>
+  When something on your machine already uses a port, change the host side of the Compose mapping in <code>infra/.env</code>. The
+  container side doesn't change.
+</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Variable</th><th>Maps to</th></tr></thead>
+  <tbody>
+    <tr><td><code>POSTGRES_HOST_PORT</code></td><td>Postgres 5432. Try <code>55432</code> if you already run Postgres locally.</td></tr>
+    <tr><td><code>MEILI_HOST_PORT</code></td><td>Meilisearch 7700</td></tr>
+    <tr><td><code>MINIO_HOST_PORT</code></td><td>MinIO API 9000</td></tr>
+    <tr><td><code>MINIO_CONSOLE_HOST_PORT</code></td><td>MinIO console 9001</td></tr>
+  </tbody>
+</table></div>
+
+<h2>A production checklist</h2>
+<ul>
+  <li>Set <code>JWT_SECRET</code> to a long random value, and change the Postgres, Meilisearch and MinIO credentials.</li>
+  <li>Set <code>SECURE_COOKIES=true</code> and serve everything over HTTPS (and the sync server over <code>wss://</code>).</li>
+  <li>Set <code>MAGIC_LINK_DEV_EXPOSE=false</code> so sign-in links only go out by email.</li>
+  <li>Set <code>APP_URL</code>, <code>CORS_ORIGINS</code>, <code>PUBLIC_API_BASE</code>, <code>PUBLIC_SYNC_URL</code> and <code>MINIO_PUBLIC_ENDPOINT</code> to your real hostnames.</li>
+  <li>Point <code>SMTP_HOST</code> at a real mail server.</li>
+</ul>

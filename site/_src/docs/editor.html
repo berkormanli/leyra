@@ -1,0 +1,113 @@
+<!-- title: The editor; group: Using Leyra; order: 1; description: Blocks, the slash menu, Markdown shortcuts, inline formatting, keyboard shortcuts, paste, history and templates. -->
+<p>
+  A page is a list of blocks. Each block has a type, such as a paragraph, a heading or a to-do, and you can change its type at any time
+  without losing the text. Blocks can be dragged to reorder them, duplicated and moved with the keyboard.
+</p>
+
+<h2>Block types</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Block</th><th>Slash command</th><th>Markdown shortcut</th></tr></thead>
+  <tbody>
+    <tr><td>Text</td><td><code>/text</code></td><td>None, the default</td></tr>
+    <tr><td>Heading 1, 2, 3</td><td><code>/h1</code>, <code>/h2</code>, <code>/h3</code></td><td><code>#</code>, <code>##</code>, <code>###</code> then a space</td></tr>
+    <tr><td>To-do</td><td><code>/todo</code></td><td><code>[]</code> or <code>[x]</code> then a space</td></tr>
+    <tr><td>Bulleted list</td><td><code>/bullet</code></td><td><code>-</code>, <code>*</code> or <code>+</code> then a space</td></tr>
+    <tr><td>Numbered list</td><td><code>/number</code></td><td><code>1.</code> or <code>1)</code> then a space</td></tr>
+    <tr><td>Quote</td><td><code>/quote</code></td><td><code>&gt;</code> then a space</td></tr>
+    <tr><td>Code</td><td><code>/code</code></td><td><code>```</code>, optionally followed by a language such as <code>```ts</code></td></tr>
+    <tr><td>Divider</td><td><code>/divider</code></td><td><code>---</code> or <code>***</code></td></tr>
+    <tr><td>Embed or file</td><td><code>/embed</code></td><td>None. Paste a link, or upload a file.</td></tr>
+    <tr><td>Database</td><td><code>/database</code></td><td>None. Shows a database view inline.</td></tr>
+  </tbody>
+</table></div>
+<p>
+  Markdown shortcuts only apply at the start of a paragraph. The slash menu filters as you type. It matches the start of a name first,
+  then keywords, so <code>/check</code> finds To-do and <code>/table</code> finds Database.
+</p>
+
+<h2>Inline formatting</h2>
+<p>
+  Select text to show the floating toolbar, or use the shortcuts below. Formatting is stored as Markdown markers inside the text:
+  <code>**bold**</code>, <code>_italic_</code>, <code>`code`</code>, <code>~~strike~~</code> and <code>[label](url)</code>. The markers are
+  hidden when you're not editing the block and shown while you are, so you always see what you're changing.
+</p>
+<p>Links only accept <code>http</code>, <code>https</code> and <code>mailto</code> addresses.</p>
+
+<h2>Keyboard shortcuts</h2>
+<p><kbd>Mod</kbd> is <kbd>⌘</kbd> on macOS and <kbd>Ctrl</kbd> on Windows and Linux.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Action</th><th>Shortcut</th></tr></thead>
+  <tbody>
+    <tr><td>Bold</td><td><kbd>Mod</kbd> <kbd>B</kbd></td></tr>
+    <tr><td>Italic</td><td><kbd>Mod</kbd> <kbd>I</kbd></td></tr>
+    <tr><td>Inline code</td><td><kbd>Mod</kbd> <kbd>E</kbd></td></tr>
+    <tr><td>Strikethrough</td><td><kbd>Mod</kbd> <kbd>Shift</kbd> <kbd>X</kbd></td></tr>
+    <tr><td>Add a link (with text selected)</td><td><kbd>Mod</kbd> <kbd>K</kbd></td></tr>
+    <tr><td>Undo</td><td><kbd>Mod</kbd> <kbd>Z</kbd></td></tr>
+    <tr><td>Redo</td><td><kbd>Mod</kbd> <kbd>Shift</kbd> <kbd>Z</kbd> or <kbd>Mod</kbd> <kbd>Y</kbd></td></tr>
+    <tr><td>Duplicate block</td><td><kbd>Mod</kbd> <kbd>D</kbd></td></tr>
+    <tr><td>Move block up or down</td><td><kbd>Mod</kbd> <kbd>Shift</kbd> <kbd>↑</kbd> / <kbd>↓</kbd></td></tr>
+    <tr><td>Search the workspace (no text selected)</td><td><kbd>Mod</kbd> <kbd>K</kbd></td></tr>
+  </tbody>
+</table></div>
+
+<h3>Undo is yours alone</h3>
+<p>
+  Undo only reverses your own changes, never a collaborator's. Typing within 600 ms counts as one step, so one undo removes a burst of
+  typing rather than a single character.
+</p>
+
+<h2>Pasting</h2>
+<p>
+  Plain text is split into blocks on line breaks. Markdown syntax in pasted text becomes headings, lists and so on. Pasted HTML, for example
+  from a web page or a word processor, keeps its structure: headings, lists, quotes, code, bold, italic and links. Everything else is
+  dropped, including scripts, styles, event handlers and tracking attributes. Only <code>http</code>, <code>https</code> and
+  <code>mailto</code> links survive.
+</p>
+
+<h2>Embeds and files</h2>
+<p>
+  An embed block holds a link or an uploaded file. YouTube, Vimeo and Loom links turn into an embedded player (YouTube through
+  <code>youtube-nocookie.com</code>). Images display inline, and any other link becomes a card showing its host. Uploads go directly
+  from your browser to storage, with a progress bar. See <a href="search-and-files.html#files">Files</a> for how that works and what limits apply.
+</p>
+
+<h2>Inline databases</h2>
+<p>
+  A database block shows one view of a database inside a page. It's the same live data as the full database page, so edits in either
+  place show up in both. See <a href="databases.html">Databases</a>.
+</p>
+
+<h2>Page history</h2>
+<p>
+  Leyra records a version of a page automatically, at most once every 10 minutes while it's being edited. You can also save a version
+  yourself before a big change. Open the history to preview any version and restore it. Restoring replaces the page content for everyone who has
+  it open.
+</p>
+
+<h2>Templates</h2>
+<p>New pages can start from a template. Five are built in:</p>
+<ul>
+  <li><strong>Blank page</strong></li>
+  <li><strong>Meeting notes</strong></li>
+  <li><strong>Project brief</strong></li>
+  <li><strong>To-do list</strong></li>
+  <li><strong>Technical doc</strong></li>
+</ul>
+<p>
+  Editors can save any page as a workspace template with a name and description. Everyone in the workspace can then pick it when creating
+  a page.
+</p>
+
+<h2>Import and export</h2>
+<p>
+  Any page can be exported as Markdown, or as JSON blocks through the API with <code>GET /pages/:id/export?format=json</code>. To import,
+  create a page with a <code>markdown</code> field, or append Markdown to an existing page with <code>POST /pages/:id/blocks</code>. Content
+  written through the API is merged into anyone's open editing session, just like a collaborator's typing.
+</p>
+
+<h2>Trash</h2>
+<p>
+  Deleting a page moves it and all its subpages to the trash, where anyone can see it and editors can restore it. Permanent deletion is
+  limited to admins and the page's creator.
+</p>

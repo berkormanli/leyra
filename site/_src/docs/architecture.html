@@ -1,0 +1,118 @@
+<!-- title: Architecture; group: Reference; order: 3; description: The repository layout, how data flows from a keystroke to search, where everything is stored, and why. -->
+<p>
+  This page summarises <code>TECHNICAL_SOURCE_OF_TRUTH.md</code> in the repository, which is the canonical record of decisions and file
+  locations. <code>docs/rtm.md</code> maps each requirement to the code and the tests that cover it.
+</p>
+
+<h2>Repository layout</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Path</th><th>Contents</th></tr></thead>
+  <tbody>
+    <tr><td><code>apps/frontend</code></td><td>The SvelteKit app: the editor in <code>src/lib/editor</code>, database views in <code>src/lib/database</code>, the API client, offline storage and routes</td></tr>
+    <tr><td><code>apps/backend</code></td><td>The Elysia REST API (<code>src/app.ts</code>), the Yjs sync server (<code>src/sync/ws.ts</code>) and feature modules</td></tr>
+    <tr><td><code>packages/shared</code></td><td>Code both sides must agree on: the block model, Yjs layout, Markdown, the sync protocol, the database engine, roles, templates, automations and the plugin ABI</td></tr>
+    <tr><td><code>packages/db</code></td><td>Drizzle schema, hand-reviewed SQL migrations and their runner, and seeds</td></tr>
+    <tr><td><code>packages/config</code></td><td>Shared ESLint presets</td></tr>
+    <tr><td><code>infra</code></td><td>Dockerfiles, Compose file and the <code>.env</code> template</td></tr>
+    <tr><td><code>scripts</code></td><td>The dev orchestrator, smoke test, test-database runner and test preload</td></tr>
+    <tr><td><code>docs</code></td><td>API reference, requirements traceability, milestone demos and manual verification steps</td></tr>
+  </tbody>
+</table></div>
+
+<h2>The life of an edit</h2>
+<figure class="diagram">
+  <svg viewBox="0 0 760 210" role="img" aria-labelledby="flow-t flow-d">
+    <title id="flow-t">Data flow of a page edit</title>
+    <desc id="flow-d">A keystroke updates the local Yjs document and IndexedDB, is sent over WebSocket to the sync server, stored as a delta and relayed, folded into a snapshot with a block projection, which emits page.changed, and the indexer updates Meilisearch.</desc>
+    <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" class="d-arrow"/></marker></defs>
+    <g>
+      <rect x="10" y="20" width="160" height="64" rx="9" class="d-box-accent"/>
+      <text x="90" y="47" text-anchor="middle" class="d-title">Yjs doc in browser</text>
+      <text x="90" y="65" text-anchor="middle" class="d-sub">+ IndexedDB copy</text>
+      <rect x="210" y="20" width="160" height="64" rx="9" class="d-box"/>
+      <text x="290" y="47" text-anchor="middle" class="d-title">Sync server room</text>
+      <text x="290" y="65" text-anchor="middle" class="d-sub">checks role, relays</text>
+      <rect x="410" y="20" width="160" height="64" rx="9" class="d-box"/>
+      <text x="490" y="47" text-anchor="middle" class="d-title">page_updates</text>
+      <text x="490" y="65" text-anchor="middle" class="d-sub">binary delta + seq</text>
+      <rect x="590" y="20" width="160" height="64" rx="9" class="d-box"/>
+      <text x="670" y="47" text-anchor="middle" class="d-title">Snapshot</text>
+      <text x="670" y="65" text-anchor="middle" class="d-sub">pages.snapshot + blocks</text>
+      <rect x="590" y="130" width="160" height="64" rx="9" class="d-box"/>
+      <text x="670" y="157" text-anchor="middle" class="d-title">page.changed</text>
+      <text x="670" y="175" text-anchor="middle" class="d-sub">event bus</text>
+      <rect x="390" y="130" width="160" height="64" rx="9" class="d-box"/>
+      <text x="470" y="157" text-anchor="middle" class="d-title">Indexer</text>
+      <text x="470" y="175" text-anchor="middle" class="d-sub">2 s debounce</text>
+      <rect x="190" y="130" width="160" height="64" rx="9" class="d-box-ext"/>
+      <text x="270" y="166" text-anchor="middle" class="d-title">Meilisearch</text>
+      <rect x="10" y="130" width="140" height="64" rx="9" class="d-box"/>
+      <text x="80" y="157" text-anchor="middle" class="d-title">Other clients</text>
+      <text x="80" y="175" text-anchor="middle" class="d-sub">apply the update</text>
+    </g>
+    <path d="M170 52 H208" class="d-line" marker-end="url(#ah2)"/>
+    <text x="174" y="44" class="d-label">WS</text>
+    <path d="M370 52 H408" class="d-line" marker-end="url(#ah2)"/>
+    <path d="M570 52 H588" class="d-line" marker-end="url(#ah2)"/>
+    <path d="M670 84 V128" class="d-line" marker-end="url(#ah2)"/>
+    <text x="662" y="111" text-anchor="end" class="d-label">every 50 updates, 30 s, or 3 s idle</text>
+    <path d="M590 162 H552" class="d-line" marker-end="url(#ah2)"/>
+    <path d="M390 162 H352" class="d-line" marker-end="url(#ah2)"/>
+    <path d="M260 84 C 240 110, 150 110, 110 128" class="d-line" marker-end="url(#ah2)"/>
+    <text x="150" y="104" class="d-label">relay</text>
+  </svg>
+  <figcaption>Steps happen in this order, but the browser never waits: the local document is updated before anything is sent.</figcaption>
+</figure>
+
+<h2 id="sync-and-storage">Sync and storage</h2>
+<ul>
+  <li><strong>Deltas.</strong> Every update is appended to <code>page_updates</code> (or <code>database_updates</code>) with a sequence number and client id.</li>
+  <li><strong>Snapshots</strong> are taken every 50 updates, every 30 s while dirty, 3 s after edits pause, and when the last client leaves. Each one stores <code>{state, seq, plaintext, updatedAt}</code> on the page. It also rewrites the <code>blocks</code> table, a relational projection of the page used by REST reads and export.</li>
+  <li><strong>Multiple processes.</strong> Before snapshotting, a room folds in deltas written by other processes. When the API writes to a document, it notifies the sync server through Postgres <code>NOTIFY leyra_rooms</code>, with <code>{room, seq}</code> for new deltas and <code>{room, event: "changed"}</code> for REST changes.</li>
+  <li><strong>Retention.</strong> Deltas already in a snapshot are kept for 7 days, then compacted, on snapshot and by a job every 6 hours.</li>
+  <li><strong>Versions</strong> are recorded at most every 10 minutes, plus manual save points.</li>
+</ul>
+
+<h2>Database schema</h2>
+<p>
+  PostgreSQL through Drizzle. Migrations are plain SQL files in <code>packages/db/migrations</code>, applied in order, each in its own
+  transaction, and tracked in <code>_leyra_migrations</code>.
+</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Area</th><th>Tables</th></tr></thead>
+  <tbody>
+    <tr><td>Identity</td><td class="wrap"><code>users</code>, <code>refresh_tokens</code>, <code>magic_links</code></td></tr>
+    <tr><td>Workspaces</td><td class="wrap"><code>workspaces</code>, <code>memberships</code>, <code>permissions</code>, <code>audit_logs</code></td></tr>
+    <tr><td>Pages</td><td class="wrap"><code>pages</code>, <code>blocks</code>, <code>page_updates</code>, <code>versions</code>, <code>page_templates</code></td></tr>
+    <tr><td>Databases</td><td class="wrap"><code>databases</code>, <code>db_properties</code>, <code>db_entries</code>, <code>db_entry_properties</code>, <code>relations</code>, <code>db_views</code>, <code>db_view_preferences</code>, <code>database_updates</code></td></tr>
+    <tr><td>Files</td><td><code>files</code></td></tr>
+    <tr><td>Extensions</td><td class="wrap"><code>automations</code>, <code>automation_runs</code>, <code>plugins</code>, <code>plugin_runs</code></td></tr>
+  </tbody>
+</table></div>
+
+<h2>Key decisions</h2>
+<dl class="defs">
+  <dt>CRDTs, not locking</dt>
+  <dd>Yjs lets every client edit locally and merge later, which is what makes offline editing possible. The server is a relay and a store, never the arbiter of edits.</dd>
+  <dt>Plain-text editing surface</dt>
+  <dd>Each text block is a <code>contenteditable="plaintext-only"</code> element whose text equals its <code>Y.Text</code>. Formatting lives as Markdown markers, so caret positions and CRDT offsets line up one-to-one and there's no rich-text DOM to reconcile.</dd>
+  <dt>Single-page app</dt>
+  <dd>Server rendering is off. The Yjs document, IndexedDB and the session live in the browser, and the node adapter only serves the shell. API and sync URLs are read at runtime.</dd>
+  <dt>Shared engine</dt>
+  <dd>Filtering, sorting, grouping and value coercion live in <code>packages/shared</code>, so a view computes identically on the server and offline in the browser.</dd>
+  <dt>404 over 403</dt>
+  <dd>Resources you can't see return 404, so the API never leaks whether something exists.</dd>
+  <dt>WebAssembly for plugins</dt>
+  <dd>The isolation boundary needs no extra dependency. A plugin can only call what the host passes in, which is checked statically before every run.</dd>
+  <dt>No extra storage SDK</dt>
+  <dd>Signed URLs use Bun's built-in <code>S3Client</code>.</dd>
+</dl>
+
+<h2>Not built yet</h2>
+<ul>
+  <li>Public share links</li>
+  <li>Comments (the commenter role exists, but is read-only for now)</li>
+  <li>Generated thumbnails (the <code>thumbnail_key</code> column is a placeholder)</li>
+  <li>A Prometheus metrics endpoint</li>
+  <li>Per-object file permissions</li>
+</ul>

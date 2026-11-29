@@ -1,0 +1,80 @@
+<!-- title: Collaboration and offline; group: Using Leyra; order: 3; description: How real-time editing, presence and offline work behave, and what happens when edits collide. -->
+<p>
+  Each page is a <a href="https://yjs.dev">Yjs</a> document, a data structure designed so that copies edited separately can always be
+  merged. Your browser holds its own copy. Edits apply locally first, then travel to the sync server, which passes them on to everyone else
+  with the page open.
+</p>
+
+<h2>Editing together</h2>
+<p>
+  There's no locking and no "someone else is editing" warning. Two people can type in the same paragraph at once. Yjs keeps both sets of
+  characters and orders them the same way on every screen. Changing a block's type, reordering blocks and ticking to-dos all merge in the
+  same way.
+</p>
+<p>
+  Viewers and commenters connect read-only. They see edits live, but the sync server rejects any changes from them.
+</p>
+
+<h2>Presence</h2>
+<p>
+  While a page is open, everyone sees who else is there and which block each person is in, down to their caret position. In a database,
+  you also see which view each person has open. Presence updates are throttled to one every 500 ms in the browser. The server also
+  enforces a 100 ms minimum.
+</p>
+<p>
+  Your name on a presence marker comes from the server, based on who you're signed in as. A client can't send presence under someone
+  else's name.
+</p>
+
+<h2>Working offline</h2>
+<p>Leyra keeps three things in your browser's IndexedDB:</p>
+<ul>
+  <li><strong>Documents</strong>: the Yjs state of each page you've opened, including edits you made offline.</li>
+  <li><strong>API responses</strong>: the sidebar, databases and entries, served from the cache when the network fails.</li>
+  <li><strong>View settings</strong>: your filters and sorts for each database.</li>
+</ul>
+<p>
+  If you open Leyra with no connection, you stay signed in using the last known user, and any page you've visited before opens from the
+  cache. Edits you make are saved locally right away.
+</p>
+
+<h2>Reconnecting</h2>
+<p>When the connection comes back, the browser and the server exchange only what each is missing:</p>
+<ol>
+  <li>The server sends the page's full current state plus its <em>state vector</em>, a compact summary of which updates it has.</li>
+  <li>The browser merges the server state into its copy.</li>
+  <li>The browser replies with only the updates the server's state vector shows it lacks. These are your offline edits.</li>
+  <li>The server stores them and relays them to everyone else.</li>
+</ol>
+<p>Nothing is overwritten wholesale, so a long offline session can't erase work others did meanwhile, and vice versa.</p>
+
+<div class="callout">
+  <p class="callout-title">What "no conflicts" means in practice</p>
+  <p>
+    Merging never loses text, but it can't know your intent. If one person deletes a paragraph while another is editing it offline, the
+    merged result follows Yjs's rules and the deletion wins for that block. Page history is there for cases like that. Restore an earlier
+    version if a merge isn't what you wanted.
+  </p>
+</div>
+
+<h2>Changes made outside the editor</h2>
+<p>
+  Content written through the REST API, for example by importing Markdown, is turned into Yjs updates and merged into open sessions
+  like any other edit. Other changes, such as a page's title or icon, database entries, views and the sidebar tree, go through REST. The
+  sync server then tells connected clients what changed so they refetch.
+</p>
+
+<h2>How the server stores edits</h2>
+<p>
+  Every update is saved as a small binary delta with a sequence number. The server periodically folds deltas into a snapshot:
+</p>
+<ul>
+  <li>after every 50 updates,</li>
+  <li>every 30 seconds while there are unsaved changes,</li>
+  <li>3 seconds after edits pause,</li>
+  <li>and when the last person leaves the page.</li>
+</ul>
+<p>
+  Deltas already folded into a snapshot are kept for 7 days and then compacted. The full details are in
+  <a href="architecture.html#sync-and-storage">Architecture</a> and the wire format is in <a href="sync-protocol.html">Sync protocol</a>.
+</p>

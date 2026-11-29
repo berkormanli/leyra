@@ -1,0 +1,81 @@
+<!-- title: Introduction; group: Getting started; order: 1; description: What Leyra is, how it's put together, and where to go next in these docs. -->
+<p>
+  Leyra is a collaborative workspace you host yourself. A workspace holds nested <strong>pages</strong>, written in a block editor, and
+  <strong>databases</strong>, which are collections of entries with typed properties shown as tables, boards or galleries. Several people can
+  edit the same page at once, and anyone can keep editing while offline. Their changes merge when they reconnect.
+</p>
+
+<h2>What's included</h2>
+<ul>
+  <li><strong>Block editor</strong> with a slash menu, Markdown shortcuts, inline formatting, drag and drop, undo and redo, smart paste, and Markdown import and export.</li>
+  <li><strong>Real-time collaboration</strong> over Yjs and WebSocket, with presence and offline editing through IndexedDB.</li>
+  <li><strong>Workspaces</strong> with five roles, guest access to single pages or databases, trash, page history, templates and an audit log.</li>
+  <li><strong>Databases</strong> with ten property types, filters, sorts, grouping and saved views.</li>
+  <li><strong>Search</strong> across pages and database entries, powered by Meilisearch and filtered by permissions.</li>
+  <li><strong>File uploads</strong> to MinIO or any S3-compatible store through signed URLs.</li>
+  <li><strong>Automations</strong> that react to entry changes, and <strong>plugins</strong> that run as sandboxed WebAssembly.</li>
+</ul>
+
+<h2>How it fits together</h2>
+<p>
+  Leyra runs as three processes of its own, plus four off-the-shelf services. The web app is a SvelteKit single-page app. The API and
+  the sync server are both Bun processes from <code>apps/backend</code>. They can share one process in development.
+</p>
+<figure class="diagram">
+  <svg viewBox="0 0 720 250" role="img" aria-labelledby="arch-t arch-d">
+    <title id="arch-t">Leyra architecture</title>
+    <desc id="arch-d">The browser talks to the REST API over HTTP and to the sync server over WebSocket. Both use PostgreSQL. The API also uses Meilisearch, MinIO and SMTP, and notifies the sync server through Postgres NOTIFY.</desc>
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" class="d-arrow"/></marker></defs>
+    <rect x="10" y="85" width="150" height="80" rx="10" class="d-box-accent"/>
+    <text x="85" y="117" text-anchor="middle" class="d-title">Browser</text>
+    <text x="85" y="135" text-anchor="middle" class="d-sub">SvelteKit app · :5173</text>
+    <text x="85" y="151" text-anchor="middle" class="d-sub">Yjs + IndexedDB</text>
+
+    <rect x="270" y="30" width="170" height="64" rx="10" class="d-box"/>
+    <text x="355" y="58" text-anchor="middle" class="d-title">REST API</text>
+    <text x="355" y="76" text-anchor="middle" class="d-sub">Bun + Elysia · :3000</text>
+    <rect x="270" y="156" width="170" height="64" rx="10" class="d-box"/>
+    <text x="355" y="184" text-anchor="middle" class="d-title">Sync server</text>
+    <text x="355" y="202" text-anchor="middle" class="d-sub">Bun WebSocket · :3001</text>
+
+    <rect x="540" y="10" width="170" height="44" rx="8" class="d-box-ext"/>
+    <text x="625" y="37" text-anchor="middle" class="d-sub">Meilisearch · :7700</text>
+    <rect x="540" y="64" width="170" height="44" rx="8" class="d-box-ext"/>
+    <text x="625" y="91" text-anchor="middle" class="d-sub">MinIO / S3 · :9000</text>
+    <rect x="540" y="118" width="170" height="44" rx="8" class="d-box-ext"/>
+    <text x="625" y="145" text-anchor="middle" class="d-sub">SMTP (MailHog) · :1025</text>
+    <rect x="540" y="186" width="170" height="54" rx="8" class="d-box"/>
+    <text x="625" y="210" text-anchor="middle" class="d-title">PostgreSQL</text>
+    <text x="625" y="227" text-anchor="middle" class="d-sub">:5432</text>
+
+    <path d="M160 110 C 210 100, 220 70, 268 64" class="d-line" marker-end="url(#ah)"/>
+    <text x="196" y="82" class="d-label">HTTPS</text>
+    <path d="M160 142 C 210 152, 220 184, 268 188" class="d-line" marker-end="url(#ah)" marker-start="url(#ah)"/>
+    <text x="186" y="186" class="d-label">WebSocket</text>
+    <path d="M440 50 L 538 34" class="d-line" marker-end="url(#ah)"/>
+    <path d="M440 62 L 538 86" class="d-line" marker-end="url(#ah)"/>
+    <path d="M440 76 L 538 138" class="d-line" marker-end="url(#ah)"/>
+    <path d="M440 86 C 500 120, 510 190, 538 205" class="d-line" marker-end="url(#ah)"/>
+    <path d="M440 196 L 538 212" class="d-line" marker-end="url(#ah)"/>
+    <path d="M355 94 L 355 154" class="d-line" marker-end="url(#ah)" stroke-dasharray="4 3"/>
+    <text x="362" y="128" class="d-label">NOTIFY leyra_rooms</text>
+  </svg>
+  <figcaption>Dashed boxes are optional in development: without them, search uses an in-memory index and uploads and email are unavailable. PostgreSQL is always required.</figcaption>
+</figure>
+
+<h2>Where to go next</h2>
+<div class="grid-links">
+  <a href="quick-start.html"><b>Quick start</b><span>Install, seed the demo workspace and sign in, in about five minutes.</span></a>
+  <a href="deployment.html"><b>Deploy with Docker</b><span>Run the whole stack with Docker Compose and check it with the smoke test.</span></a>
+  <a href="editor.html"><b>Use the editor</b><span>Blocks, slash commands, Markdown shortcuts and keyboard shortcuts.</span></a>
+  <a href="api.html"><b>REST API</b><span>Every endpoint, the role it needs, and how errors look.</span></a>
+  <a href="plugins.html"><b>Write a plugin</b><span>The WebAssembly ABI, the manifest and the sandbox limits.</span></a>
+  <a href="architecture.html"><b>Architecture</b><span>How edits flow, where data lives and why things were built this way.</span></a>
+</div>
+
+<h2>Project status</h2>
+<p>
+  All eight planned milestones are complete. They are the editor and sync, workspaces, the database engine, auth hardening, search and
+  files, templates and views, automations, and plugins. Each has a walkthrough in <code>docs/demos/</code> in the repository. Public share
+  links, generated thumbnails and a Prometheus metrics endpoint are not built yet.
+</p>

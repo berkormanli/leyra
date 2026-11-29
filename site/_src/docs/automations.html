@@ -1,0 +1,72 @@
+<!-- title: Automations; group: Extending; order: 1; description: Run actions when database entries are created or updated, with no code. -->
+<p>
+  An automation belongs to one database. It has a <strong>trigger</strong>, which is an event plus optional conditions, and a list of
+  <strong>actions</strong> that run in order when the trigger fires. Editors create automations from the database's automations panel, or
+  through the API.
+</p>
+
+<h2>Triggers</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Event</th><th>Fires when</th></tr></thead>
+  <tbody>
+    <tr><td><code>entry.created</code></td><td>A new entry is added</td></tr>
+    <tr><td><code>entry.updated</code></td><td>An entry changes. Add <code>watch</code> to fire only when specific properties change. <code>"title"</code> is allowed.</td></tr>
+  </tbody>
+</table></div>
+<p>
+  <code>conditions</code> work exactly like <a href="databases.html#filter-operators">view filters</a>. The automation only runs if the entry
+  matches every condition after the change.
+</p>
+
+<h2>Actions</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Action</th><th>Fields</th><th>Does</th></tr></thead>
+  <tbody>
+    <tr><td><code>set_property</code></td><td><code>propertyId</code>, <code>value</code></td><td>Sets a property on the entry that triggered the automation</td></tr>
+    <tr><td><code>create_page</code></td><td><code>title</code>, optional <code>parentId</code></td><td>Creates a page in the workspace</td></tr>
+    <tr><td><code>send_email</code></td><td><code>userId</code>, <code>subject</code>, optional <code>body</code></td><td>Emails a workspace member. Non-members are refused.</td></tr>
+  </tbody>
+</table></div>
+
+<h3>Templates in text fields</h3>
+<p>
+  Titles, subjects and bodies can include <code>{{title}}</code> for the entry's title, and <code>{{Property name}}</code> for any property's
+  value as text. Unknown names become empty. The result is cut off at 500 characters. Without a <code>body</code>, emails say which entry
+  triggered which automation.
+</p>
+
+<h2>Example: escalate high-priority tickets</h2>
+<p>When a ticket's priority changes to High, mark it Triaged, open an incident page and tell the on-call engineer.</p>
+<div class="code"><div class="code-title">POST /api/v1/databases/:id/automations</div><pre><code>{
+  <span class="c-key">"name"</span>: <span class="c-str">"Escalate"</span>,
+  <span class="c-key">"trigger"</span>: {
+    <span class="c-key">"event"</span>: <span class="c-str">"entry.updated"</span>,
+    <span class="c-key">"watch"</span>: [<span class="c-str">"&lt;priorityPropertyId&gt;"</span>],
+    <span class="c-key">"conditions"</span>: [{ <span class="c-key">"propertyId"</span>: <span class="c-str">"&lt;priorityPropertyId&gt;"</span>, <span class="c-key">"op"</span>: <span class="c-str">"equals"</span>, <span class="c-key">"value"</span>: <span class="c-str">"High"</span> }]
+  },
+  <span class="c-key">"actions"</span>: [
+    { <span class="c-key">"type"</span>: <span class="c-str">"set_property"</span>, <span class="c-key">"propertyId"</span>: <span class="c-str">"&lt;statusPropertyId&gt;"</span>, <span class="c-key">"value"</span>: <span class="c-str">"Triaged"</span> },
+    { <span class="c-key">"type"</span>: <span class="c-str">"create_page"</span>, <span class="c-key">"title"</span>: <span class="c-str">"Incident: {{title}}"</span> },
+    { <span class="c-key">"type"</span>: <span class="c-str">"send_email"</span>, <span class="c-key">"userId"</span>: <span class="c-str">"&lt;memberId&gt;"</span>, <span class="c-key">"subject"</span>: <span class="c-str">"Escalated: {{title}} ({{Priority}})"</span> }
+  ]
+}</code></pre></div>
+<p>Watching only the priority property means an edit to the description of an already-High ticket doesn't fire the automation again.</p>
+
+<h2>No loops</h2>
+<p>
+  Changes made by an automation are marked with <code>origin: "automation"</code> and never trigger automations, including the one that made
+  them. In the example above, setting Status doesn't start a second round. Plugin writes are excluded the same way.
+</p>
+
+<h2>Run history</h2>
+<p>
+  Every execution is recorded with the entry it ran for, its status (<code>success</code>, <code>skipped</code> or <code>error</code>) and
+  any error message. Open it from the automations panel, or call <code>GET /automations/:id/runs</code>. Turn an automation off with
+  <code>PATCH /automations/:id</code> and <code>{"enabled": false}</code>, and remove it with <code>DELETE</code>.
+</p>
+
+<h2>When to use a plugin instead</h2>
+<p>
+  Automations cover fixed rules. If you need to compute a value, branch on several fields, or decide which page to create from the entry's
+  contents, write a <a href="plugins.html">plugin</a>. Plugins emit the same three action types, with permissions you grant explicitly.
+</p>

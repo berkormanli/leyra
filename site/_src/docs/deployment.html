@@ -1,0 +1,80 @@
+<!-- title: Deploy with Docker; group: Getting started; order: 4; description: Run the full Leyra stack with Docker Compose, check it with the smoke test and keep it running. -->
+<p>
+  <code>infra/docker-compose.yml</code> describes the whole stack: the three Leyra services, a one-off migration job, and the four
+  services they depend on. The images are built from <code>infra/Dockerfile.backend</code> and <code>infra/Dockerfile.frontend</code>.
+</p>
+
+<h2>Start the stack</h2>
+<div class="code"><pre><code><span class="c-prompt">$ </span>cp infra/.env.example infra/.env
+<span class="c-prompt">$ </span>bun run stack:up
+<span class="c-prompt">$ </span>bun run stack:smoke</code></pre></div>
+<p>
+  <code>stack:up</code> builds the images and starts everything in the background. Services start in dependency order and wait for each
+  other's health checks, so <code>api</code> only starts after <code>migrate</code> has finished and Meilisearch and MinIO are healthy.
+  <code>stack:smoke</code> then checks every health endpoint. It also registers a user, creates a workspace and a page, searches for it and
+  uploads a file.
+</p>
+<p>When it's up, open <a href="http://localhost:5173">localhost:5173</a> and create an account. To stop the stack:</p>
+<div class="code"><pre><code><span class="c-prompt">$ </span>bun run stack:down</code></pre></div>
+<p>Data lives in the named volumes <code>pgdata</code>, <code>meili</code> and <code>minio</code>, so it survives a restart.</p>
+
+<h2>Services</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Service</th><th>Image</th><th>Port</th><th>Health check</th></tr></thead>
+  <tbody>
+    <tr><td><code>frontend</code></td><td>Built from <code>Dockerfile.frontend</code></td><td>5173</td><td>Fetches <code>/login</code></td></tr>
+    <tr><td><code>api</code></td><td>Built from <code>Dockerfile.backend</code></td><td>3000</td><td><code>GET /health</code></td></tr>
+    <tr><td><code>sync</code></td><td>Built from <code>Dockerfile.backend</code></td><td>3001</td><td><code>GET /health</code></td></tr>
+    <tr><td><code>migrate</code></td><td>Built from <code>Dockerfile.backend</code></td><td>None</td><td>Runs once and exits</td></tr>
+    <tr><td><code>postgres</code></td><td><code>postgres:16</code></td><td>5432</td><td><code>pg_isready</code></td></tr>
+    <tr><td><code>meilisearch</code></td><td><code>getmeili/meilisearch:v1.8</code></td><td>7700</td><td><code>/health</code></td></tr>
+    <tr><td><code>minio</code></td><td><code>bitnamilegacy/minio</code></td><td>9000, 9001</td><td><code>/minio/health/live</code></td></tr>
+    <tr><td><code>mailhog</code></td><td><code>mailhog/mailhog</code></td><td>1025, 8025</td><td>None</td></tr>
+  </tbody>
+</table></div>
+<p>
+  MinIO no longer publishes community images to Docker Hub or quay.io, so the stack uses Bitnami's legacy build. The upload bucket is
+  created on first start through <code>MINIO_DEFAULT_BUCKETS</code>.
+</p>
+
+<h2>Health endpoint</h2>
+<p>The API's <code>GET /health</code> reports each dependency separately:</p>
+<div class="code"><pre><code>{ <span class="c-key">"status"</span>: <span class="c-str">"ok"</span>, <span class="c-key">"service"</span>: <span class="c-str">"api"</span>, <span class="c-key">"checks"</span>: { <span class="c-key">"db"</span>: <span class="c-num">true</span>, <span class="c-key">"search"</span>: <span class="c-num">true</span>, <span class="c-key">"storage"</span>: <span class="c-num">true</span> } }</code></pre></div>
+<p>
+  When the database is unreachable, <code>status</code> becomes <code>"degraded"</code> and the response is a 503. Search and storage are soft dependencies. If they're down, their checks show <code>false</code> but the endpoint still returns 200.
+</p>
+
+<h2>Things that differ from development</h2>
+<ul>
+  <li>
+    <code>MAGIC_LINK_DEV_EXPOSE</code> defaults to <code>false</code> in Compose, so magic links are only sent by email. Read them in MailHog at
+    <a href="http://localhost:8025">localhost:8025</a>.
+  </li>
+  <li>Services reach each other by service name (<code>postgres</code>, <code>minio</code>), while browsers use <code>localhost</code>. That's why <code>MINIO_PUBLIC_ENDPOINT</code> and <code>MINIO_ENDPOINT</code> are separate settings.</li>
+  <li>The API and sync server run as separate containers. They coordinate through Postgres <code>LISTEN/NOTIFY</code> on the <code>leyra_rooms</code> channel.</li>
+</ul>
+
+<h2>Port conflicts</h2>
+<p>If a local Postgres already uses port 5432, set a different host port in <code>infra/.env</code>:</p>
+<div class="code"><pre><code>POSTGRES_HOST_PORT=55432</code></pre></div>
+<p>
+  <code>MEILI_HOST_PORT</code>, <code>MINIO_HOST_PORT</code> and <code>MINIO_CONSOLE_HOST_PORT</code> work the same way. See
+  <a href="configuration.html#docker-host-ports">Configuration</a>.
+</p>
+
+<h2>Putting it on a server</h2>
+<ol>
+  <li>Go through the <a href="configuration.html#a-production-checklist">production checklist</a>. Secrets, HTTPS, public URLs and SMTP matter most.</li>
+  <li>
+    Put a reverse proxy in front with TLS. Route the web app, the API and the sync WebSocket, either on separate hostnames or by path.
+    The proxy must allow WebSocket upgrades for the sync server.
+  </li>
+  <li>Expose MinIO at the address in <code>MINIO_PUBLIC_ENDPOINT</code>, because browsers upload to it directly.</li>
+  <li>Back up the <code>pgdata</code> and <code>minio</code> volumes. Pages, entries, history and the audit log live in Postgres, and uploaded files live in MinIO. There is no command yet to rebuild the search index from scratch, so back up the <code>meili</code> volume too.</li>
+</ol>
+<div class="callout">
+  <p>
+    Logs are structured JSON on stdout, with one line per request giving the method, path, status and latency. Ship them with whatever you
+    already use. A Prometheus endpoint is not available yet.
+  </p>
+</div>

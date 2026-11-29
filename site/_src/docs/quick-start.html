@@ -1,0 +1,96 @@
+<!-- title: Quick start; group: Getting started; order: 2; description: Run Leyra locally with Bun and Postgres, load the demo workspace and make your first edits. -->
+<p>
+  This guide runs Leyra straight from the source with Bun. It's the quickest way to try the app or work on it. To run everything in
+  containers instead, see <a href="deployment.html">Deploy with Docker</a>.
+</p>
+
+<h2>Requirements</h2>
+<ul>
+  <li><a href="https://bun.sh">Bun</a> 1.3 or later</li>
+  <li>PostgreSQL, running locally or anywhere you can reach</li>
+  <li>Optional: Meilisearch for search, MinIO for file uploads, MailHog for magic-link emails</li>
+</ul>
+<div class="callout tip">
+  <p>
+    You don't need the optional services to start. Set <code>SEARCH_ENABLED=false</code> and search uses an in-memory index instead. Uploads
+    are the only feature that needs MinIO.
+  </p>
+</div>
+
+<h2>Install and run</h2>
+<ol class="steps">
+  <li>
+    <p class="step-title">Clone the repository and install dependencies</p>
+    <div class="code"><pre><code><span class="c-prompt">$ </span>git clone https://github.com/berkormanli/leyra.git
+<span class="c-prompt">$ </span>cd leyra
+<span class="c-prompt">$ </span>bun install</code></pre></div>
+  </li>
+  <li>
+    <p class="step-title">Create your environment file</p>
+    <div class="code"><pre><code><span class="c-prompt">$ </span>cp infra/.env.example .env</code></pre></div>
+    <p>
+      Point <code>DRIZZLE_DATABASE_URL</code> at your Postgres database. The example file uses Docker service names such as
+      <code>postgres</code> and <code>minio</code>. <code>bun run dev</code> rewrites those to <code>localhost</code> for you, so the defaults
+      work if your services run locally. All the settings are listed in <a href="configuration.html">Configuration</a>.
+    </p>
+  </li>
+  <li>
+    <p class="step-title">Start everything, with demo data</p>
+    <div class="code"><pre><code><span class="c-prompt">$ </span>bun run dev --seed</code></pre></div>
+    <p>
+      This applies the SQL migrations, loads the demo workspace, then starts the API and sync server in one Bun process on ports 3000 and
+      3001. It also starts the SvelteKit dev server on 5173. Logs from each are prefixed so you can tell them apart.
+    </p>
+  </li>
+  <li>
+    <p class="step-title">Sign in</p>
+    <p>
+      Open <a href="http://localhost:5173">http://localhost:5173</a> and sign in as <code>demo@leyra.dev</code> with the password
+      <code>leyra-demo</code>. That account only exists when you seed a development database.
+    </p>
+  </li>
+</ol>
+
+<h2>What's in the demo workspace</h2>
+<ul>
+  <li>A <strong>Welcome</strong> page, a <strong>Roadmap</strong> and <strong>Release notes</strong>.</li>
+  <li>
+    A <strong>Tasks</strong> database with Status (select), Points (number), Due (date) and Shipped (checkbox). It has three views: a table
+    sorted by due date, a board grouped by status, and a gallery.
+  </li>
+</ul>
+<p>The seed is idempotent, so running <code>bun run db:seed</code> again won't create duplicates.</p>
+
+<h2>Try collaboration</h2>
+<ol>
+  <li>Open the same page in two browser windows, or in one normal and one private window signed in as a second user.</li>
+  <li>Type in one window. The text appears in the other, along with a presence marker showing which block the other person is in.</li>
+  <li>In your browser's developer tools, set the network to <em>Offline</em> in one window and keep typing in both.</li>
+  <li>Go back online. Both sets of edits stay and the two windows end up identical.</li>
+</ol>
+
+<h2>Useful commands</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>bun run dev</code></td><td>Migrate, then run the API, sync server and web app</td></tr>
+    <tr><td><code>bun run dev --seed</code></td><td>Same, and load the demo workspace first</td></tr>
+    <tr><td><code>bun run db:migrate</code></td><td>Apply pending SQL migrations</td></tr>
+    <tr><td><code>bun run db:seed</code></td><td>Load the demo workspace</td></tr>
+    <tr><td><code>bun run test</code></td><td>Unit tests for every package. Postgres suites are skipped unless <code>TEST_DATABASE_URL</code> is set</td></tr>
+    <tr><td><code>bun run lint</code></td><td>Type-check every package, run svelte-check and ESLint</td></tr>
+  </tbody>
+</table></div>
+<p>The full list is in <a href="development.html">Development and testing</a>.</p>
+
+<h2>Troubleshooting</h2>
+<dl class="defs">
+  <dt>The API exits on start</dt>
+  <dd>It can't reach Postgres. Check <code>DRIZZLE_DATABASE_URL</code> and that the database exists. <code>GET /health</code> returns 503 while the database is down.</dd>
+  <dt>Search returns nothing</dt>
+  <dd>Meilisearch isn't running. Start it, or set <code>SEARCH_ENABLED=false</code> to use the in-memory index.</dd>
+  <dt>Uploads fail</dt>
+  <dd>MinIO isn't reachable, or <code>MINIO_PUBLIC_ENDPOINT</code> isn't an address your browser can reach. Signed URLs are made for that host.</dd>
+  <dt>Magic links never arrive</dt>
+  <dd>With <code>MAGIC_LINK_DEV_EXPOSE=true</code>, the API returns the link in its response. Otherwise check MailHog at <a href="http://localhost:8025">localhost:8025</a>.</dd>
+</dl>

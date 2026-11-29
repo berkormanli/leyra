@@ -27,6 +27,8 @@
     "db:seed": "bun run --cwd packages/db seed",
     "stack:up": "docker compose -f infra/docker-compose.yml --env-file infra/.env up -d --build",
     "stack:down": "docker compose -f infra/docker-compose.yml down",
-    "stack:smoke": "bun scripts/smoke.ts"
+    "stack:smoke": "bun scripts/smoke.ts",
+    "site:build": "bun site/_src/build.ts",
+    "site:serve": "bun site/_src/build.ts && bun site/_src/serve.ts"
   }
 }

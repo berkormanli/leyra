@@ -1,0 +1,86 @@
+<!-- title: Development and testing; group: Reference; order: 4; description: Scripts, the test suites, conventions for contributors, and how to work on this documentation site. -->
+
+<h2>Scripts</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>bun run dev [--seed]</code></td><td>Migrate (and seed), then run the API, sync server and SvelteKit dev server with prefixed logs</td></tr>
+    <tr><td><code>bun run dev:backend</code> / <code>dev:frontend</code></td><td>Run one side only</td></tr>
+    <tr><td><code>bun run build</code></td><td>Production build of the web app (node adapter)</td></tr>
+    <tr><td><code>bun run test</code></td><td>Unit tests for every package. Postgres suites skip without <code>TEST_DATABASE_URL</code>.</td></tr>
+    <tr><td><code>bun run test:db</code></td><td>Everything, including Postgres integration tests against <code>leyra_test</code>, which is created if missing</td></tr>
+    <tr><td><code>bun run test:e2e</code></td><td>Playwright end-to-end tests against a running stack</td></tr>
+    <tr><td><code>bun run lint</code></td><td>Type-check every package, run svelte-check and ESLint</td></tr>
+    <tr><td><code>bun run format</code></td><td>Prettier over the repository</td></tr>
+    <tr><td><code>bun run db:migrate</code></td><td>Apply pending SQL migrations</td></tr>
+    <tr><td><code>bun run db:seed</code></td><td>Load the demo workspace (idempotent)</td></tr>
+    <tr><td><code>bun run db:generate</code></td><td>Draft SQL from schema changes into <code>packages/db/drizzle/</code> for review</td></tr>
+    <tr><td><code>bun run stack:up</code> / <code>stack:down</code> / <code>stack:smoke</code></td><td>Docker Compose lifecycle and the end-to-end smoke check</td></tr>
+    <tr><td><code>bun run site:build</code> / <code>site:serve</code></td><td>Build this documentation site and serve it locally</td></tr>
+  </tbody>
+</table></div>
+
+<h2>Tests</h2>
+<dl class="defs">
+  <dt>Shared</dt>
+  <dd>Block validation, Yjs reconcile and diff, Markdown, the protocol, the database engine and roles, in <code>packages/shared/tests</code>.</dd>
+  <dt>Backend</dt>
+  <dd>
+    Integration tests against a real Postgres for auth, workspaces, pages, databases, files, search, sync (over real WebSockets),
+    automations and plugins, in <code>apps/backend/tests</code>.
+  </dd>
+  <dt>Frontend</dt>
+  <dd>Editor operations, inline rendering and XSS escaping, shortcuts, clipboard, views, the API client and the sync transport, in <code>apps/frontend/tests</code>.</dd>
+  <dt>End to end</dt>
+  <dd>Playwright: sign-up, workspace and editor persistence, live sync between two sessions, databases and search.</dd>
+</dl>
+<div class="callout warn">
+  <p>
+    <code>bun run test:db</code> refuses to run unless the database name contains "test". It uses
+    <code>postgres://localhost:5432/leyra_test</code> unless you set <code>TEST_DATABASE_URL</code>.
+  </p>
+</div>
+
+<h2>Conventions</h2>
+<ul>
+  <li>Files in lower-kebab-case, variables in lowerCamelCase, components and types in UpperCamelCase. Avoid default exports.</li>
+  <li>Strict TypeScript with no implicit <code>any</code>. Svelte 4 markup can't contain TypeScript syntax, so put casts in <code>&lt;script&gt;</code> helpers.</li>
+  <li>Anything both client and server rely on goes in <code>packages/shared</code>.</li>
+  <li>New features need unit tests, plus integration or end-to-end tests where they apply.</li>
+  <li>Ask before adding third-party dependencies beyond the existing stack.</li>
+  <li>Don't add code paths that bypass the CRDT or the permission checks.</li>
+</ul>
+
+<h3>Documentation that must stay in sync</h3>
+<p>When you add a module or an endpoint, update:</p>
+<ul>
+  <li><code>TECHNICAL_SOURCE_OF_TRUTH.md</code>, for the decision and file locations</li>
+  <li><code>docs/api.md</code>, for new HTTP or WebSocket surface</li>
+  <li><code>docs/rtm.md</code>, mapping the requirement to its code and tests</li>
+  <li>The matching page of this site in <code>site/_src/docs/</code></li>
+</ul>
+
+<h2 id="this-site">Working on this site</h2>
+<p>
+  The site in <code>site/</code> is plain static HTML, CSS and JavaScript, with no framework and no dependencies. A small Bun script assembles
+  the pages so the navigation, table of contents and search index stay consistent.
+</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Path</th><th>Contents</th></tr></thead>
+  <tbody>
+    <tr><td><code>site/_src/index.html</code></td><td>Landing page body</td></tr>
+    <tr><td><code>site/_src/docs/*.html</code></td><td>One file per docs page, starting with a front-matter comment</td></tr>
+    <tr><td><code>site/_src/build.ts</code></td><td>Wraps pages in the layout, adds heading anchors, builds the sidebar and writes the search index</td></tr>
+    <tr><td><code>site/assets/</code></td><td><code>site.css</code>, <code>site.js</code>, the favicon and the generated <code>search-index.js</code></td></tr>
+    <tr><td><code>site/index.html</code>, <code>site/docs/*.html</code></td><td>Generated output. Don't edit these by hand.</td></tr>
+  </tbody>
+</table></div>
+<div class="code"><pre><code><span class="c-prompt">$ </span>bun run site:build
+<span class="c-prompt">$ </span>bun run site:serve      <span class="c-dim"># http://localhost:4321</span></code></pre></div>
+<p>Each docs page starts with its metadata:</p>
+<div class="code"><pre><code>&lt;!-- title: Plugins; group: Extending; order: 2; description: One sentence shown under the title. --&gt;</code></pre></div>
+<p>
+  <code>group</code> must be one of Getting started, Using Leyra, Extending or Reference. <code>order</code> sorts pages within a group.
+  <code>h2</code> and <code>h3</code> headings get ids automatically, and every <code>h2</code> appears in the "On this page" list. To publish,
+  upload the <code>site/</code> folder, without <code>_src</code>, to any static host.
+</p>

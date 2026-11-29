@@ -1,0 +1,182 @@
+<!-- title: REST API; group: Reference; order: 1; description: Every endpoint under /api/v1, the role it needs, how to authenticate and how errors look. -->
+<p>
+  The API serves JSON under <code>/api/v1</code> on port 3000 by default. The web app uses nothing else, so anything you can do in the app
+  you can also do from a script. Paths below are relative to <code>/api/v1</code>, except <code>/health</code>.
+</p>
+
+<h2>Authentication</h2>
+<p>
+  Get tokens from <code>POST /auth/login</code>, then send <code>Authorization: Bearer &lt;token&gt;</code>. The httpOnly
+  <code>leyra_access</code> cookie works too. Cookie-authenticated requests that change something must also send
+  <code>x-leyra-client</code> with any value. CORS allows credentialed requests from <code>CORS_ORIGINS</code>.
+</p>
+<div class="code"><pre><code><span class="c-prompt">$ </span>TOKEN=$(curl -s -X POST http://localhost:3000/api/v1/auth/login \
+    -H "content-type: application/json" \
+    -d '{"email":"demo@leyra.dev","password":"leyra-demo"}' | jq -r .token)
+<span class="c-prompt">$ </span>curl http://localhost:3000/api/v1/workspaces -H "authorization: Bearer $TOKEN"</code></pre></div>
+
+<h2>Errors</h2>
+<p>Errors share one shape. <code>error</code> is one of <code>bad_request</code>, <code>unauthorized</code>, <code>forbidden</code>, <code>not_found</code> or <code>conflict</code>, or a more specific code for the remaining statuses.</p>
+<div class="code"><pre><code>{ <span class="c-key">"error"</span>: <span class="c-str">"bad_request"</span>, <span class="c-key">"message"</span>: <span class="c-str">"Points: must be a number"</span>, <span class="c-key">"details"</span>: [ … ] }</code></pre></div>
+<div class="table-wrap"><table>
+  <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><code>400</code></td><td>The request body or query didn't validate</td></tr>
+    <tr><td><code>401</code></td><td>Not signed in, or the access token expired. Refresh and retry.</td></tr>
+    <tr><td><code>403</code></td><td>You can see the resource, but your role can't do this</td></tr>
+    <tr><td><code>404</code></td><td>It doesn't exist, <em>or you can't see it</em>. The two are deliberately indistinguishable.</td></tr>
+    <tr><td><code>409</code></td><td>Conflict: a taken slug, a stale <code>version</code>, or removing the last owner</td></tr>
+    <tr><td><code>413</code></td><td>Upload larger than <code>MAX_UPLOAD_BYTES</code></td></tr>
+    <tr><td><code>429</code></td><td>Rate limited (auth endpoints)</td></tr>
+  </tbody>
+</table></div>
+
+<h2>Auth</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Endpoint</th><th>Body and result</th></tr></thead>
+  <tbody>
+    <tr><td><span class="method m-post">POST</span> <code>/auth/register</code></td><td class="wrap"><code>email</code>, <code>password</code> (8 or more characters), optional <code>name</code>. Returns tokens with 201.</td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/auth/login</code></td><td class="wrap"><code>email</code>, <code>password</code>. Returns tokens.</td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/auth/magic</code></td><td class="wrap"><code>email</code>. Returns <code>{status: "sent"}</code>, plus <code>devLink</code> when <code>MAGIC_LINK_DEV_EXPOSE</code> is on.</td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/auth/magic/verify</code></td><td class="wrap"><code>token</code>. Single use, valid 15 minutes. Returns tokens.</td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/auth/refresh</code></td><td class="wrap"><code>refresh</code> in the body or the cookie. Returns new tokens. Reusing an old token revokes the whole family.</td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/auth/logout</code></td><td class="wrap">Revokes the refresh family and clears cookies</td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/auth/me</code></td><td class="wrap">The current user</td></tr>
+    <tr><td><span class="method m-patch">PATCH</span> <code>/auth/me</code></td><td class="wrap">Optional <code>name</code>, <code>currentPassword</code>, <code>newPassword</code>. A password change signs out other sessions.</td></tr>
+  </tbody>
+</table></div>
+<p>A successful sign-in returns:</p>
+<div class="code"><pre><code>{
+  <span class="c-key">"token"</span>: <span class="c-str">"eyJhbGciOi…"</span>,   <span class="c-dim">// access JWT, 15 minutes</span>
+  <span class="c-key">"refresh"</span>: <span class="c-str">"…"</span>,           <span class="c-dim">// opaque, rotated on every use</span>
+  <span class="c-key">"expiresIn"</span>: <span class="c-num">900</span>,
+  <span class="c-key">"user"</span>: { <span class="c-key">"id"</span>: <span class="c-str">"…"</span>, <span class="c-key">"email"</span>: <span class="c-str">"demo@leyra.dev"</span>, <span class="c-key">"name"</span>: <span class="c-str">"Demo User"</span> }
+}</code></pre></div>
+
+<h2>Workspaces</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Endpoint</th><th>Role</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><span class="method m-get">GET</span> <code>/workspaces</code></td><td>member</td><td class="wrap">Your workspaces, with your role and the member count</td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/workspaces</code></td><td>any user</td><td class="wrap"><code>name</code>, optional <code>slug</code>. Creates the owner membership and a "Getting started" page. A taken slug returns 409.</td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/workspaces/:id</code></td><td>viewer</td><td class="wrap">The workspace and your role</td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/workspaces/:id/tree</code></td><td>viewer</td><td class="wrap">Sidebar payload: <code>{role, pages, databases}</code></td></tr>
+    <tr><td><span class="method m-patch">PATCH</span> <code>/workspaces/:id</code></td><td>admin</td><td class="wrap"><code>name</code></td></tr>
+    <tr><td><span class="method m-delete">DELETE</span> <code>/workspaces/:id</code></td><td>owner</td><td></td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/workspaces/:id/members</code></td><td>viewer</td><td></td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/workspaces/:id/members</code></td><td>admin</td><td class="wrap"><code>email</code> or <code>userId</code>, and <code>role</code>. Unknown emails get a passwordless account.</td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/workspaces/:id/members/:userId/role</code></td><td>admin</td><td class="wrap">Only owners grant or change the owner role. The last owner is protected (409).</td></tr>
+    <tr><td><span class="method m-delete">DELETE</span> <code>/workspaces/:id/members/:userId</code></td><td>admin, or yourself</td><td class="wrap">Remove a member, or leave</td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/workspaces/:id/audit</code></td><td>admin</td><td class="wrap"><code>?limit&amp;before</code></td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/workspaces/:id/templates</code></td><td>viewer</td><td class="wrap">Built-in and workspace templates</td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/workspaces/:id/templates</code></td><td>editor</td><td class="wrap"><code>pageId</code>, <code>name</code>, <code>description</code></td></tr>
+    <tr><td><span class="method m-delete">DELETE</span> <code>/workspaces/:id/templates/:templateId</code></td><td>editor</td><td></td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/workspaces/:id/trash</code></td><td>viewer</td><td class="wrap">Top-most archived pages</td></tr>
+  </tbody>
+</table></div>
+
+<h2>Pages</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Endpoint</th><th>Role</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><span class="method m-get">GET</span> <code>/pages</code></td><td>viewer</td><td class="wrap"><code>?workspaceId&amp;archived</code></td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/pages</code></td><td>editor</td><td class="wrap"><code>workspaceId</code>, <code>title</code>, <code>icon</code>, <code>parentId</code>, <code>templateId</code>, and <code>blocks[]</code> or <code>markdown</code></td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/pages/:id</code></td><td>viewer</td><td></td></tr>
+    <tr><td><span class="method m-patch">PATCH</span> <code>/pages/:id</code></td><td>editor</td><td class="wrap"><code>title</code>, <code>icon</code>, <code>parentId</code>, <code>position</code>, optional <code>version</code>. A stale version returns 409, and moves that would create a cycle are rejected.</td></tr>
+    <tr><td><span class="method m-delete">DELETE</span> <code>/pages/:id</code></td><td>editor</td><td class="wrap">Moves the page and its subpages to the trash. <code>?permanent=true</code> needs admin or the creator.</td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/pages/:id/restore</code></td><td>editor</td><td class="wrap">Restore from the trash</td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/pages/:id/blocks</code></td><td>viewer</td><td class="wrap">REST view of the page's blocks</td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/pages/:id/blocks</code></td><td>editor</td><td class="wrap"><code>blocks</code> or <code>markdown</code>, <code>mode: append | replace</code>. Merged into live sessions.</td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/pages/:id/export</code></td><td>viewer</td><td class="wrap">Markdown download. <code>?format=json</code> returns blocks.</td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/pages/:id/versions</code></td><td>viewer</td><td class="wrap">Automatic and manual versions</td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/pages/:id/versions</code></td><td>editor</td><td class="wrap">Save a version now</td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/pages/:id/versions/:vid</code></td><td>viewer</td><td></td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/pages/:id/versions/:vid/restore</code></td><td>editor</td><td></td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/pages/:id/permissions</code></td><td>admin</td><td class="wrap">Guest grants</td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/pages/:id/permissions</code></td><td>admin</td><td class="wrap"><code>email</code> or <code>userId</code>, and <code>role</code>. Inherited by subpages.</td></tr>
+    <tr><td><span class="method m-delete">DELETE</span> <code>/pages/:id/permissions/:userId</code></td><td>admin</td><td></td></tr>
+  </tbody>
+</table></div>
+
+<h3>Blocks</h3>
+<p>Each block is <code>{id, type, props, children?}</code>. The text of text blocks lives in <code>props.text</code>.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Type</th><th>Props</th></tr></thead>
+  <tbody>
+    <tr><td><code>paragraph</code>, <code>quote</code>, <code>bulleted_list</code>, <code>numbered_list</code></td><td><code>text</code></td></tr>
+    <tr><td><code>heading</code></td><td><code>text</code>, <code>level</code> (1 to 3)</td></tr>
+    <tr><td><code>todo</code></td><td><code>text</code>, <code>done</code></td></tr>
+    <tr><td><code>code</code></td><td><code>text</code>, <code>language</code></td></tr>
+    <tr><td><code>divider</code></td><td>None</td></tr>
+    <tr><td><code>embed</code></td><td class="wrap"><code>url</code>, or <code>fileId</code>, <code>name</code> and <code>mime</code> for uploads</td></tr>
+    <tr><td><code>database_view</code></td><td><code>dbId</code>, <code>viewId</code></td></tr>
+  </tbody>
+</table></div>
+
+<h2>Databases</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Endpoint</th><th>Role</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><span class="method m-get">GET</span> <code>/databases</code></td><td>viewer</td><td class="wrap"><code>?workspaceId</code></td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/databases</code></td><td>editor</td><td class="wrap"><code>workspaceId</code>, <code>name</code>. Comes with a default table view.</td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/databases/:id</code></td><td>viewer</td><td class="wrap">Database, your role, properties, views and <code>preferredViewId</code></td></tr>
+    <tr><td><span class="method m-patch">PATCH</span> / <span class="method m-delete">DELETE</span> <code>/databases/:id</code></td><td>editor</td><td></td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/databases/:id/properties</code></td><td>viewer</td><td></td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/databases/:id/properties</code></td><td>editor</td><td class="wrap"><code>name</code>, <code>type</code>, <code>config</code>. See <a href="databases.html#property-types">property types</a>.</td></tr>
+    <tr><td><span class="method m-patch">PATCH</span> / <span class="method m-delete">DELETE</span> <code>…/properties/:pid</code></td><td>editor</td><td class="wrap">Changing the type clears existing values</td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/databases/:id/entries</code></td><td>viewer</td><td class="wrap"><code>?viewId</code> applies a saved view. <code>?config</code> applies an ad-hoc one.</td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/databases/:id/entries</code></td><td>editor</td><td class="wrap"><code>title</code>, <code>values</code> keyed by property id or name</td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>…/entries/:entryId</code></td><td>viewer</td><td></td></tr>
+    <tr><td><span class="method m-patch">PATCH</span> / <span class="method m-delete">DELETE</span> <code>…/entries/:entryId</code></td><td>editor</td><td class="wrap">PATCH merges <code>values</code></td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/databases/:id/views</code></td><td>viewer</td><td></td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/databases/:id/views</code></td><td>editor</td><td class="wrap"><code>name</code>, <code>type</code>, <code>config</code>. See <a href="databases.html#view-settings">view settings</a>.</td></tr>
+    <tr><td><span class="method m-patch">PATCH</span> / <span class="method m-delete">DELETE</span> <code>…/views/:viewId</code></td><td>editor</td><td></td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>…/views/:viewId/select</code></td><td>viewer</td><td class="wrap">Make this your preferred view</td></tr>
+  </tbody>
+</table></div>
+
+<h2>Automations and plugins</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Endpoint</th><th>Role</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><span class="method m-get">GET</span> <code>/databases/:id/automations</code></td><td>viewer</td><td></td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/databases/:id/automations</code></td><td>editor</td><td class="wrap"><code>name</code>, <code>trigger</code>, <code>actions</code>. See <a href="automations.html">Automations</a>.</td></tr>
+    <tr><td><span class="method m-patch">PATCH</span> / <span class="method m-delete">DELETE</span> <code>/automations/:id</code></td><td>editor</td><td></td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/automations/:id/runs</code></td><td>viewer</td><td></td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/workspaces/:id/plugins</code></td><td>admin</td><td></td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/workspaces/:id/plugins</code></td><td>admin</td><td class="wrap"><code>manifest</code>, <code>wasm</code> (base64). See <a href="plugins.html">Plugins</a>.</td></tr>
+    <tr><td><span class="method m-patch">PATCH</span> / <span class="method m-delete">DELETE</span> <code>/plugins/:id</code></td><td>admin</td><td></td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/plugins/:id/run</code></td><td>admin</td><td class="wrap">Optional <code>payload</code> and <code>dryRun</code></td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/plugins/:id/runs</code></td><td>admin</td><td></td></tr>
+  </tbody>
+</table></div>
+
+<h2>Files</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Endpoint</th><th>Role</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><span class="method m-post">POST</span> <code>/files/sign</code></td><td>editor</td><td class="wrap"><code>workspaceId</code>, <code>filename</code>, <code>mime</code>, <code>size</code>. Returns <code>{fileId, key, url, method: "PUT", headers, expiresAt}</code>.</td></tr>
+    <tr><td><span class="method m-post">POST</span> <code>/files/metadata</code></td><td>editor</td><td class="wrap"><code>workspaceId</code>, <code>key</code>, optional <code>name</code>. Finalises after checking the object exists.</td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/files</code></td><td>viewer</td><td class="wrap"><code>?workspaceId</code></td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/files/:id</code></td><td>viewer</td><td></td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/files/:id/download</code></td><td>viewer</td><td class="wrap">Signed download URL</td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/files/:id/content</code></td><td>viewer</td><td class="wrap">302 redirect to a signed URL</td></tr>
+    <tr><td><span class="method m-delete">DELETE</span> <code>/files/:id</code></td><td>editor</td><td></td></tr>
+  </tbody>
+</table></div>
+
+<h2>Search and health</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Endpoint</th><th>Role</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><span class="method m-get">GET</span> <code>/search</code></td><td>member</td><td class="wrap"><code>?q&amp;workspaceId&amp;limit&amp;offset</code>. Pages and entries you can read.</td></tr>
+    <tr><td><span class="method m-get">GET</span> <code>/health</code></td><td>none</td><td class="wrap"><code>{status, checks: {db, search, storage}}</code>. 503 when the database is down.</td></tr>
+  </tbody>
+</table></div>
+
+<h2>Optimistic concurrency</h2>
+<p>
+  Pages and databases carry a <code>version</code> number. Send the version you last read with a <code>PATCH</code>, and the API returns
+  <code>409</code> if someone else changed it in the meantime, rather than silently overwriting. Leave <code>version</code> out to always
+  write. Page <em>content</em> doesn't need this: it goes through Yjs and always merges.
+</p>

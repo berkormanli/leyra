@@ -1,0 +1,126 @@
+<!-- title: Databases; group: Using Leyra; order: 2; description: Properties and their types, entries, table, board and gallery views, filters, sorts and grouping. -->
+<p>
+  A database is a collection of <strong>entries</strong>. Every entry has a title, plus a value for each <strong>property</strong> you define.
+  You look at entries through <strong>views</strong>, and each view has its own layout, filters, sorts and grouping. A database can have its
+  own page in the sidebar and can also appear inside any page as a block.
+</p>
+
+<h2>Property types</h2>
+<p>Values are checked and converted on the server, so an entry can never hold a value its property doesn't accept.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Type</th><th>API name</th><th>Accepts</th></tr></thead>
+  <tbody>
+    <tr><td>Text</td><td><code>text</code></td><td>Any string</td></tr>
+    <tr><td>Number</td><td><code>number</code></td><td>A number, or a string that parses to one</td></tr>
+    <tr><td>Select</td><td><code>select</code></td><td>One option, by id or by name (case-insensitive)</td></tr>
+    <tr><td>Multi-select</td><td><code>multi_select</code></td><td>A list of options, or a comma-separated string. Duplicates are removed.</td></tr>
+    <tr><td>Relation</td><td><code>relation</code></td><td>A list of entry ids from the related database</td></tr>
+    <tr><td>Date</td><td><code>date</code></td><td>An ISO 8601 date or date-time</td></tr>
+    <tr><td>Checkbox</td><td><code>checkbox</code></td><td><code>true</code> or <code>false</code> (also <code>1</code>, <code>0</code>, <code>"true"</code>, <code>"false"</code>)</td></tr>
+    <tr><td>URL</td><td><code>url</code></td><td>An <code>http</code> or <code>https</code> address</td></tr>
+    <tr><td>Person</td><td><code>user</code></td><td>A user id</td></tr>
+    <tr><td>File</td><td><code>file</code></td><td>A file id from an upload</td></tr>
+  </tbody>
+</table></div>
+<p>
+  Sending <code>null</code> clears a value. A cleared checkbox becomes <code>false</code>, and a cleared multi-select or relation becomes an
+  empty list. If you change a property's type, its existing values are cleared rather than converted.
+</p>
+
+<h3>Select options</h3>
+<p>
+  Select and multi-select properties keep their options in the property's config. Each option has an id, a name and an optional colour:
+</p>
+<div class="code"><pre><code>{
+  <span class="c-key">"name"</span>: <span class="c-str">"Status"</span>,
+  <span class="c-key">"type"</span>: <span class="c-str">"select"</span>,
+  <span class="c-key">"config"</span>: {
+    <span class="c-key">"options"</span>: [
+      { <span class="c-key">"id"</span>: <span class="c-str">"todo"</span>, <span class="c-key">"name"</span>: <span class="c-str">"Todo"</span>, <span class="c-key">"color"</span>: <span class="c-str">"#94a3b8"</span> },
+      { <span class="c-key">"id"</span>: <span class="c-str">"doing"</span>, <span class="c-key">"name"</span>: <span class="c-str">"In progress"</span>, <span class="c-key">"color"</span>: <span class="c-str">"#2563eb"</span> },
+      { <span class="c-key">"id"</span>: <span class="c-str">"done"</span>, <span class="c-key">"name"</span>: <span class="c-str">"Done"</span>, <span class="c-key">"color"</span>: <span class="c-str">"#16a34a"</span> }
+    ]
+  }
+}</code></pre></div>
+<p>
+  You can also pass options as plain names, such as <code>"options": ["Todo", "Done"]</code>. Leyra gives every option a stable id, so
+  renaming an option later doesn't break the entries that use it.
+</p>
+
+<h3>Relations</h3>
+<p>
+  A relation property points at another database through <code>config.dbId</code>. Its value is a list of entry ids from that database. Links
+  are also stored in a separate <code>relations</code> table, so they can be queried efficiently.
+</p>
+
+<h2>Views</h2>
+<dl class="defs">
+  <dt>Table</dt>
+  <dd>One row per entry and one column per property. Edit cells in place.</dd>
+  <dt>Board</dt>
+  <dd>Columns grouped by a select property, with entries as cards. Drag a card to another column to change its value.</dd>
+  <dt>Gallery</dt>
+  <dd>A grid of cards. Choose a property to show as each card's description.</dd>
+</dl>
+<p>
+  Every new database starts with a table view. Editors can add more views and save their settings for everyone. Each person also has a
+  preferred view, which opens by default for them. Viewers can still change filters and sorts for themselves. Their changes are kept in
+  the browser and don't affect anyone else.
+</p>
+
+<h3>View settings</h3>
+<p>A view's <code>config</code> can hold:</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Key</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><code>filters</code></td><td>A list of rules. An entry is shown only if it matches every rule.</td></tr>
+    <tr><td><code>sorts</code></td><td>A list of <code>{ propertyId, direction }</code>, applied in order. <code>direction</code> is <code>asc</code> or <code>desc</code>.</td></tr>
+    <tr><td><code>groupBy</code></td><td>The property to group by. Boards use this for their columns.</td></tr>
+    <tr><td><code>descriptionField</code></td><td>The property shown on gallery cards</td></tr>
+    <tr><td><code>visibleProperties</code></td><td>Which properties to show, in order</td></tr>
+  </tbody>
+</table></div>
+
+<h3>Filter operators</h3>
+<div class="table-wrap"><table>
+  <thead><tr><th>Operator</th><th>Matches when the value…</th></tr></thead>
+  <tbody>
+    <tr><td><code>equals</code>, <code>not_equals</code></td><td>is, or isn't, exactly the given value</td></tr>
+    <tr><td><code>contains</code>, <code>not_contains</code></td><td>contains, or doesn't contain, the given text or option</td></tr>
+    <tr><td><code>is_empty</code>, <code>is_not_empty</code></td><td>is blank, or has something in it</td></tr>
+    <tr><td><code>gt</code>, <code>gte</code>, <code>lt</code>, <code>lte</code></td><td>is greater than, at least, less than, or at most the given number or date</td></tr>
+    <tr><td><code>checked</code>, <code>unchecked</code></td><td>is a ticked, or unticked, checkbox</td></tr>
+  </tbody>
+</table></div>
+<div class="code"><div class="code-title">A board of open, high-priority tasks, soonest first</div><pre><code>{
+  <span class="c-key">"name"</span>: <span class="c-str">"Urgent"</span>,
+  <span class="c-key">"type"</span>: <span class="c-str">"board"</span>,
+  <span class="c-key">"config"</span>: {
+    <span class="c-key">"groupBy"</span>: <span class="c-str">"&lt;status&gt;"</span>,
+    <span class="c-key">"filters"</span>: [
+      { <span class="c-key">"propertyId"</span>: <span class="c-str">"&lt;priority&gt;"</span>, <span class="c-key">"op"</span>: <span class="c-str">"equals"</span>, <span class="c-key">"value"</span>: <span class="c-str">"High"</span> },
+      { <span class="c-key">"propertyId"</span>: <span class="c-str">"&lt;shipped&gt;"</span>, <span class="c-key">"op"</span>: <span class="c-str">"unchecked"</span> }
+    ],
+    <span class="c-key">"sorts"</span>: [{ <span class="c-key">"propertyId"</span>: <span class="c-str">"&lt;due&gt;"</span>, <span class="c-key">"direction"</span>: <span class="c-str">"asc"</span> }]
+  }
+}</code></pre></div>
+<p>
+  Filtering, sorting and grouping all run through one function in <code>packages/shared</code>, used by both the server and the browser.
+  Results are the same whether a view is computed on the server or locally while offline.
+</p>
+
+<h2>Working with entries</h2>
+<ul>
+  <li>Open an entry to edit all its properties in a side drawer.</li>
+  <li>Changes appear live for everyone viewing the database. You'll also see which view each teammate is looking at.</li>
+  <li>Through the API, <code>values</code> can be keyed by property id or by property name. <code>PATCH</code> merges the values you send with the existing ones.</li>
+</ul>
+<div class="code"><div class="code-title">Create an entry</div><pre><code><span class="c-prompt">$ </span>curl -X POST http://localhost:3000/api/v1/databases/$DB/entries \
+    -H "authorization: Bearer $TOKEN" -H "content-type: application/json" \
+    -d '{ "title": "Draft launch post", "values": { "Status": "Todo", "Points": 3, "Due": "2026-12-04" } }'</code></pre></div>
+
+<h2>Automating a database</h2>
+<p>
+  Each database can have automations that react when entries are created or updated. They can set properties, create pages or email
+  members. See <a href="automations.html">Automations</a>, or <a href="plugins.html">Plugins</a> when you need custom logic.
+</p>

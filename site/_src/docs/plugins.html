@@ -1,0 +1,210 @@
+<!-- title: Plugins; group: Extending; order: 2; description: Write a plugin in any language that compiles to WebAssembly, and learn exactly what the sandbox allows. -->
+<p>
+  A plugin is a WebAssembly module plus a manifest. It runs when entries are created or updated, or when an admin runs it by hand. It reads
+  the event as JSON and answers by emitting <em>actions</em>: set a property, create a page or email a member. Leyra checks each action
+  against the manifest's permissions before carrying it out.
+</p>
+
+<h2>The sandbox</h2>
+<p>WebAssembly is the isolation boundary. A plugin has no access to anything the host doesn't hand it:</p>
+<ul>
+  <li><strong>No network, filesystem or clock.</strong> The module may import only the five <code>leyra</code> functions below. WASI and every other import are rejected.</li>
+  <li><strong>Host-owned memory.</strong> The module must import <code>leyra.memory</code> rather than define its own, and can't ask for more than 64 pages (4 MiB). Shared memory isn't allowed.</li>
+  <li><strong>No start function.</strong> Code runs only when Leyra calls the exported <code>handle</code>.</li>
+  <li><strong>A fresh worker every run.</strong> Each run gets a new Bun worker, which is terminated after 1 second, so an infinite loop can't stall the API.</li>
+  <li><strong>Checked twice.</strong> Leyra inspects the module statically when it's installed and again before every run.</li>
+</ul>
+<div class="table-wrap"><table>
+  <thead><tr><th>Limit</th><th>Value</th></tr></thead>
+  <tbody>
+    <tr><td>Module size</td><td>1 MiB</td></tr>
+    <tr><td>Memory</td><td>64 pages (4 MiB)</td></tr>
+    <tr><td>Time per run</td><td>1 second</td></tr>
+    <tr><td>Actions per run</td><td>20, each at most 16 KiB of JSON</td></tr>
+    <tr><td>Log output per run</td><td>50 lines, 2 KiB each</td></tr>
+  </tbody>
+</table></div>
+
+<h2>The host ABI</h2>
+<p>Everything is imported from the module <code>leyra</code>:</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Import</th><th>Signature</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>memory</code></td><td>memory</td><td>The plugin's linear memory. Required.</td></tr>
+    <tr><td><code>input_len</code></td><td><code>() → i32</code></td><td>Length in bytes of the event JSON</td></tr>
+    <tr><td><code>read_input</code></td><td><code>(ptr: i32)</code></td><td>Copies the event JSON into memory at <code>ptr</code></td></tr>
+    <tr><td><code>emit</code></td><td><code>(ptr: i32, len: i32) → i32</code></td><td>Queues one JSON action. Returns <code>0</code> if accepted, <code>-1</code> if a limit was hit.</td></tr>
+    <tr><td><code>log</code></td><td><code>(ptr: i32, len: i32)</code></td><td>Appends a UTF-8 log line, shown in the run log and dry runs</td></tr>
+  </tbody>
+</table></div>
+<p>
+  The module must export <code>handle() → i32</code>. Return <code>0</code> for success. Any other value marks the run as failed, and none
+  of its actions are applied.
+</p>
+
+<h2>The manifest</h2>
+<div class="code"><pre><code>{
+  <span class="c-key">"name"</span>: <span class="c-str">"Lead triage"</span>,
+  <span class="c-key">"version"</span>: <span class="c-str">"1.0.0"</span>,
+  <span class="c-key">"description"</span>: <span class="c-str">"Creates a follow-up page for every new lead"</span>,
+  <span class="c-key">"events"</span>: [<span class="c-str">"entry.created"</span>],
+  <span class="c-key">"permissions"</span>: [<span class="c-str">"entries:read"</span>, <span class="c-str">"pages:write"</span>],
+  <span class="c-key">"databases"</span>: [<span class="c-str">"&lt;leads database id&gt;"</span>],
+  <span class="c-key">"config"</span>: { <span class="c-key">"owner"</span>: <span class="c-str">"sales"</span> }
+}</code></pre></div>
+<dl class="defs">
+  <dt><code>version</code></dt><dd>Semantic version, such as <code>1.2.0</code></dd>
+  <dt><code>events</code></dt><dd>Any of <code>entry.created</code>, <code>entry.updated</code> and <code>manual</code></dd>
+  <dt><code>permissions</code></dt><dd>What the plugin may do. See below.</dd>
+  <dt><code>databases</code></dt><dd>Limits entry events and entry writes to these databases. Leave it out to cover the whole workspace.</dd>
+  <dt><code>config</code></dt><dd>Free-form settings, passed to the plugin with every event</dd>
+</dl>
+
+<h3>Permissions</h3>
+<div class="table-wrap"><table>
+  <thead><tr><th>Permission</th><th>Allows</th></tr></thead>
+  <tbody>
+    <tr><td><code>entries:read</code></td><td>Receiving the entry's contents and the database's properties in the event</td></tr>
+    <tr><td><code>entries:write</code></td><td>The <code>set_property</code> action</td></tr>
+    <tr><td><code>pages:write</code></td><td>The <code>create_page</code> action</td></tr>
+    <tr><td><code>notify</code></td><td>The <code>send_email</code> action, to workspace members only</td></tr>
+  </tbody>
+</table></div>
+
+<h2>The event</h2>
+<p>
+  <code>read_input</code> gives you a JSON object. <code>entry</code> and <code>properties</code> are only included when the manifest has
+  <code>entries:read</code>.
+</p>
+<div class="code"><pre><code>{
+  <span class="c-key">"event"</span>: <span class="c-str">"entry.updated"</span>,
+  <span class="c-key">"workspaceId"</span>: <span class="c-str">"…"</span>,
+  <span class="c-key">"plugin"</span>: { <span class="c-key">"name"</span>: <span class="c-str">"Lead triage"</span>, <span class="c-key">"version"</span>: <span class="c-str">"1.0.0"</span> },
+  <span class="c-key">"config"</span>: { <span class="c-key">"owner"</span>: <span class="c-str">"sales"</span> },
+  <span class="c-key">"dbId"</span>: <span class="c-str">"…"</span>,
+  <span class="c-key">"entryId"</span>: <span class="c-str">"…"</span>,
+  <span class="c-key">"changed"</span>: [<span class="c-str">"&lt;property id&gt;"</span>],
+  <span class="c-key">"entry"</span>: { <span class="c-key">"id"</span>: <span class="c-str">"…"</span>, <span class="c-key">"title"</span>: <span class="c-str">"Acme Corp"</span>, <span class="c-key">"values"</span>: { … } },
+  <span class="c-key">"properties"</span>: [ … ]
+}</code></pre></div>
+<p>Manual runs have no entry. They carry whatever <code>payload</code> was passed to <code>POST /plugins/:id/run</code>.</p>
+
+<h2>Actions</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Action</th><th>Fields</th></tr></thead>
+  <tbody>
+    <tr><td><code>set_property</code></td><td class="wrap"><code>propertyId</code>, <code>value</code>, and optionally <code>entryId</code>, which defaults to the entry that triggered the run</td></tr>
+    <tr><td><code>create_page</code></td><td class="wrap"><code>title</code>, and optionally <code>parentId</code> and <code>markdown</code> for the page's content</td></tr>
+    <tr><td><code>send_email</code></td><td class="wrap"><code>userId</code> (a workspace member), <code>subject</code>, and optionally <code>body</code></td></tr>
+  </tbody>
+</table></div>
+<p>
+  String fields may contain <code>{{entry.id}}</code>, <code>{{entry.title}}</code> and <code>{{event}}</code>, which Leyra fills in before
+  applying the action. <code>{{entry.title}}</code> is only filled in when the plugin has <code>entries:read</code>. Actions that target anything outside the plugin's workspace or listed databases are ignored. Actions without the
+  matching permission are denied.
+</p>
+<p>
+  Writes made by plugins are marked with <code>origin: "plugin"</code>. They don't trigger other plugins or automations, so plugins can't
+  set off chains or loops.
+</p>
+
+<h2>Example: a Rust plugin</h2>
+<p>
+  This plugin creates a follow-up page whenever a lead is added. It needs no crates and builds to a module of about 4 KB. It has been checked
+  against Leyra's module inspector and run in its sandbox.
+</p>
+<div class="code"><div class="code-title">Cargo.toml</div><pre><code>[package]
+name = "lead-triage"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+panic = "abort"</code></pre></div>
+<div class="code"><div class="code-title">.cargo/config.toml</div><pre><code>[build]
+target = "wasm32-unknown-unknown"
+
+[target.wasm32-unknown-unknown]
+<span class="c-dim"># Import memory from the host as leyra.memory instead of defining it in the module.</span>
+rustflags = ["-C", "link-arg=--import-memory=leyra,memory"]</code></pre></div>
+<div class="code"><div class="code-title">src/lib.rs</div><pre><code>#![no_std]
+
+#[panic_handler]
+fn panic(_: &amp;core::panic::PanicInfo) -&gt; ! {
+    core::arch::wasm32::unreachable()
+}
+
+<span class="c-dim">// The only functions a Leyra plugin may import.</span>
+#[link(wasm_import_module = "leyra")]
+extern "C" {
+    fn input_len() -&gt; i32;
+    fn read_input(ptr: *mut u8);
+    fn emit(ptr: *const u8, len: i32) -&gt; i32;
+    fn log(ptr: *const u8, len: i32);
+}
+
+extern "C" {
+    <span class="c-dim">// Start of free memory, provided by the linker. The event JSON is copied here.</span>
+    static __heap_base: u8;
+}
+
+fn log_str(s: &amp;str) {
+    unsafe { log(s.as_ptr(), s.len() as i32) }
+}
+
+fn emit_str(s: &amp;str) -&gt; bool {
+    unsafe { emit(s.as_ptr(), s.len() as i32) == 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn handle() -&gt; i32 {
+    let len = unsafe { input_len() } as usize;
+    let input = unsafe {
+        let buf = core::ptr::addr_of!(__heap_base) as *mut u8;
+        read_input(buf);
+        core::slice::from_raw_parts(buf, len)
+    };
+    let text = core::str::from_utf8(input).unwrap_or("");
+
+    <span class="c-dim">// A real plugin would parse the JSON. A substring check keeps this example dependency-free.</span>
+    if text.contains("\"event\":\"entry.created\"") {
+        log_str("new lead, creating a follow-up page");
+        emit_str(r#"{"type":"create_page","title":"Follow up: {{entry.title}}"}"#);
+    }
+    0
+}</code></pre></div>
+<div class="code"><pre><code><span class="c-prompt">$ </span>rustup target add wasm32-unknown-unknown
+<span class="c-prompt">$ </span>cargo build --release
+<span class="c-out c-dim"># → target/wasm32-unknown-unknown/release/lead_triage.wasm</span></code></pre></div>
+
+<div class="callout warn">
+  <p class="callout-title">Avoid zero-initialised statics</p>
+  <p>
+    With imported memory, a buffer such as <code>static mut BUF: [u8; N] = [0; N]</code> makes the linker add a start function to zero it,
+    and Leyra rejects modules with a start function. Write into free memory at <code>__heap_base</code> instead, as above. The host's memory
+    starts at the size your module asks for, 17 pages here, and doesn't grow by itself, so very large events need a larger
+    <code>--initial-memory</code>.
+  </p>
+</div>
+<p>
+  Zig, AssemblyScript and TinyGo work the same way. Target <code>wasm32</code> without WASI, import memory from <code>leyra</code>, and export
+  <code>handle</code>.
+</p>
+
+<h2>Installing and running</h2>
+<p>
+  Admins manage plugins in workspace settings under <em>Plugins</em>. Paste the manifest and upload the <code>.wasm</code> file. There's also
+  an <em>Install example plugin</em> button, which assembles a small module in the browser so you can try the flow without a toolchain.
+</p>
+<div class="code"><div class="code-title">Install through the API</div><pre><code><span class="c-prompt">$ </span>curl -X POST http://localhost:3000/api/v1/workspaces/$WS/plugins \
+    -H "authorization: Bearer $TOKEN" -H "content-type: application/json" \
+    -d "{\"manifest\": $(cat manifest.json), \"wasm\": \"$(base64 -i lead_triage.wasm)\"}"</code></pre></div>
+<ul>
+  <li><strong>Dry run</strong> with <code>POST /plugins/:id/run</code> and <code>{"dryRun": true}</code> to see the logs and the actions the plugin would emit, without applying them.</li>
+  <li><strong>Run history</strong> is at <code>GET /plugins/:id/runs</code>. Each run records its status, logs and actions.</li>
+  <li><strong>Disable or update</strong> with <code>PATCH /plugins/:id</code>, and uninstall with <code>DELETE</code>. Installs, updates and removals are written to the audit log.</li>
+</ul>

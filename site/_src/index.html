@@ -1,0 +1,368 @@
+<main id="main">
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <h1>Your team's pages and databases, on your own servers.</h1>
+        <p class="hero-sub">
+          Leyra is an open-source workspace for writing docs and tracking work together. Edits show up for everyone in real time, keep
+          working offline, and merge cleanly when you reconnect.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="docs/quick-start.html">Run it locally</a>
+          <a class="btn btn-quiet" href="https://github.com/berkormanli/leyra">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+            View the source
+          </a>
+        </div>
+        <ul class="hero-facts" aria-label="At a glance">
+          <li>Real-time sync with Yjs CRDTs</li>
+          <li>Works offline</li>
+          <li>One <code>docker compose</code> stack</li>
+        </ul>
+      </div>
+
+      <div class="merge-demo" data-merge-demo>
+        <div class="panes">
+          <article class="pane who-ayla" data-pane="ayla" aria-label="Ayla's screen">
+            <div class="pane-bar">
+              <span class="avatar" aria-hidden="true">A</span><span class="pane-name">Ayla</span><span class="pane-where">at the office</span>
+              <span class="net" data-net data-state="online">Online</span>
+            </div>
+            <div class="pane-body">
+              <p class="pane-title">Launch checklist</p>
+              <ul class="blocks" data-blocks></ul>
+              <p class="offline-note" data-note></p>
+            </div>
+          </article>
+          <article class="pane who-deniz" data-pane="deniz" aria-label="Deniz's screen">
+            <div class="pane-bar">
+              <span class="avatar" aria-hidden="true">D</span><span class="pane-name">Deniz</span><span class="pane-where">on a train</span>
+              <span class="net" data-net data-state="online">Online</span>
+            </div>
+            <div class="pane-body">
+              <p class="pane-title">Launch checklist</p>
+              <ul class="blocks" data-blocks></ul>
+              <p class="offline-note" data-note></p>
+            </div>
+          </article>
+        </div>
+        <div class="demo-foot">
+          <p class="demo-status" data-demo-status aria-live="polite">
+            <strong>Two people edit the same page while one of them is offline.</strong>
+          </p>
+          <div class="demo-steps" data-demo-steps aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+          <button class="demo-btn" type="button" data-demo-btn>Replay</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="features" aria-labelledby="features-title">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="features-title">Write in pages. Track work in databases.</h2>
+        <p>Pages are made of blocks you can type, drag and convert. Databases hold the structured stuff, and you can drop one into any page.</p>
+      </div>
+
+      <div class="split">
+        <div class="split-copy">
+          <h3>A block editor that stays out of the way</h3>
+          <p>
+            Type <code>/</code> for any block, or use Markdown as you write: <code>#</code> for a heading, <code>[]</code> for a to-do,
+            <code>```</code> for code. Paste from a web page and the structure comes with it, with scripts and tracking attributes stripped.
+          </p>
+          <ul class="feature-list">
+            <li><b>Ten block types</b>, from paragraphs and to-dos to embeds, file uploads and inline databases</li>
+            <li><b>Inline formatting</b> with a floating toolbar: bold, italic, code, strikethrough and links</li>
+            <li><b>Page history</b> with automatic versions and manual save points you can restore</li>
+            <li><b>Markdown in and out</b>: import when creating a page, export any page as <code>.md</code></li>
+          </ul>
+          <div class="window" aria-label="Example: the slash menu">
+            <div class="window-bar"><b>Roadmap</b></div>
+            <div class="slash">
+              <p class="slash-line">Ship the board view <span class="typed">/to</span></p>
+              <ul class="slash-menu">
+                <li aria-selected="true"><span class="slash-ico" aria-hidden="true">☐</span><b>To-do</b><small>Checkbox item</small></li>
+                <li><span class="slash-ico" aria-hidden="true">H1</span><b>Heading 1</b><small>Big section heading</small></li>
+                <li><span class="slash-ico" aria-hidden="true">▦</span><b>Database</b><small>Inline database view</small></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="split-copy">
+          <h3>Databases with the views you'd expect</h3>
+          <p>
+            Give each entry typed properties: text, number, select, multi-select, relation, date, checkbox, URL, person or file. Then
+            filter, sort and group them in a table, a board or a gallery. Saved views are shared, and each person keeps their own default.
+          </p>
+          <div class="window" aria-label="Example: a Tasks database shown as a board">
+            <div class="window-bar"><b>✅ Tasks</b></div>
+            <div class="board-tabs">
+              <span>All tasks</span><span aria-current="true">Board</span><span>Gallery</span>
+              <span class="viewing who-sam"><i class="dot"></i>Sam is viewing</span>
+            </div>
+            <div class="board">
+              <div class="col" style="--c: #94a3b8">
+                <h4><i></i>Todo <em>2</em></h4>
+                <div class="card"><b>Write onboarding email</b><div class="meta"><span>Dec 4</span><span class="pts">2 pts</span></div></div>
+                <div class="card"><b>Pick a search ranking</b><div class="meta"><span>Dec 9</span><span class="pts">3 pts</span></div></div>
+              </div>
+              <div class="col" style="--c: #2563eb">
+                <h4><i></i>In progress <em>2</em></h4>
+                <div class="card who-sam" data-editing><b>Gallery cover images</b><div class="meta"><span>Dec 2</span><span class="pts">5 pts</span></div></div>
+                <div class="card"><b>Magic-link copy</b><div class="meta"><span>Dec 3</span><span class="pts">1 pt</span></div></div>
+              </div>
+              <div class="col" style="--c: #16a34a">
+                <h4><i></i>Done <em>1</em></h4>
+                <div class="card"><b>Board view</b><div class="meta"><span>Nov 27</span><span class="pts">8 pts</span></div></div>
+              </div>
+            </div>
+          </div>
+          <ul class="feature-list">
+            <li><b>Live updates</b>: entries change on screen as teammates edit them</li>
+            <li><b>Relations</b> link entries to entries in another database</li>
+            <li><b>Templates</b>: start from a built-in one or save any page as a template</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="sync" aria-labelledby="sync-title">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="sync-title">How an edit gets from your keyboard to everyone else</h2>
+        <p>Every page is a Yjs document. The server stores it as a stream of small binary updates and folds them into snapshots.</p>
+      </div>
+      <ol class="flow">
+        <li>
+          <h3>You type</h3>
+          <p>The change goes into the page's Yjs document in your browser right away. No waiting on the network.</p>
+        </li>
+        <li>
+          <h3>Saved on your device</h3>
+          <p>The document state is written to IndexedDB, so a reload or a dropped connection loses nothing.</p>
+        </li>
+        <li>
+          <h3>Sent over WebSocket</h3>
+          <p>The update goes to the sync server, which checks your role for that page before it accepts it.</p>
+        </li>
+        <li>
+          <h3>Stored and relayed</h3>
+          <p>It's saved as a delta in <code>page_updates</code> and passed on to everyone else in the room.</p>
+        </li>
+        <li>
+          <h3>Snapshotted</h3>
+          <p>Every 50 updates, every 30 s, or 3 s after typing stops, deltas fold into a snapshot and a block projection.</p>
+        </li>
+        <li>
+          <h3>Indexed for search</h3>
+          <p>A <code>page.changed</code> event reindexes the page in Meilisearch after a 2 s debounce.</p>
+        </li>
+      </ol>
+      <p class="flow-note">
+        When you reconnect after working offline, the server sends its state vector and your browser replies with only the updates the
+        server is missing. Concurrent edits to the same page merge the way Yjs always merges them: nobody's work is thrown away.
+      </p>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="caps-title">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="caps-title">Everything else a team workspace needs</h2>
+      </div>
+      <div class="caps">
+        <div class="cap">
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8"/><circle cx="17" cy="9" r="2.4"/><path d="M15.8 14.4c2.3.2 4 1.8 4.6 4.6"/></svg>Presence</h3>
+          <p>See who's on a page and which block they're in. Database views show who's looking at what.</p>
+          <a href="docs/collaboration.html">Collaboration and offline</a>
+        </div>
+        <div class="cap">
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>Search that respects access</h3>
+          <p>Press <kbd data-mod-key>Ctrl K</kbd> to search pages and database entries. Results are filtered on the server to what you can open.</p>
+          <a href="docs/search-and-files.html">Search and files</a>
+        </div>
+        <div class="cap">
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>File uploads</h3>
+          <p>Files go straight from the browser to MinIO or any S3 bucket through signed URLs. Abandoned uploads are cleaned up hourly.</p>
+          <a href="docs/search-and-files.html#files">How uploads work</a>
+        </div>
+        <div class="cap">
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Sign-in your way</h3>
+          <p>Email and password or magic links. Short-lived access tokens, rotating refresh tokens, and a whole session family revoked if one is reused.</p>
+          <a href="docs/workspaces-and-permissions.html#authentication">Authentication</a>
+        </div>
+        <div class="cap">
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14M5 9h14M5 14h9M5 19h6"/></svg>Audit log</h3>
+          <p>Sign-ins, membership changes, edits to pages, entries, views, files and plugins are recorded for workspace admins.</p>
+          <a href="docs/workspaces-and-permissions.html#audit-log">Audit log</a>
+        </div>
+        <div class="cap">
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="18" cy="17" r="2"/></svg>Trash and history</h3>
+          <p>Deleted pages and their subpages go to the trash first. Page versions are kept automatically, at most every 10 minutes.</p>
+          <a href="docs/editor.html#page-history">Page history</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="extend" aria-labelledby="extend-title">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="extend-title">Automate the busywork, or write a plugin</h2>
+        <p>Automations cover the common cases without code. When you need logic of your own, plugins run as sandboxed WebAssembly.</p>
+      </div>
+      <div class="extend">
+        <div class="extend-copy">
+          <h3>Automations</h3>
+          <p>
+            When an entry is created or updated and matches your conditions, Leyra can set a property, create a page or email a member.
+            Changes made by automations never trigger other automations, so loops can't happen.
+          </p>
+          <div class="code">
+            <div class="code-title">POST /api/v1/databases/:id/automations</div>
+            <pre><code>{
+  <span class="c-key">"name"</span>: <span class="c-str">"Escalate"</span>,
+  <span class="c-key">"trigger"</span>: {
+    <span class="c-key">"event"</span>: <span class="c-str">"entry.updated"</span>,
+    <span class="c-key">"watch"</span>: [<span class="c-str">"&lt;priority&gt;"</span>],
+    <span class="c-key">"conditions"</span>: [
+      { <span class="c-key">"propertyId"</span>: <span class="c-str">"&lt;priority&gt;"</span>, <span class="c-key">"op"</span>: <span class="c-str">"equals"</span>, <span class="c-key">"value"</span>: <span class="c-str">"High"</span> }
+    ]
+  },
+  <span class="c-key">"actions"</span>: [
+    { <span class="c-key">"type"</span>: <span class="c-str">"set_property"</span>, <span class="c-key">"propertyId"</span>: <span class="c-str">"&lt;status&gt;"</span>, <span class="c-key">"value"</span>: <span class="c-str">"Triaged"</span> },
+    { <span class="c-key">"type"</span>: <span class="c-str">"create_page"</span>, <span class="c-key">"title"</span>: <span class="c-str">"Incident: {{title}}"</span> }
+  ]
+}</code></pre>
+          </div>
+        </div>
+        <div class="extend-copy">
+          <h3>Plugins</h3>
+          <p>
+            Compile Rust, Zig, AssemblyScript or TinyGo to <code>wasm32</code>. A plugin can only call five host functions, has no network,
+            filesystem or clock, and can only act on what its manifest is allowed to touch.
+          </p>
+          <table class="limits">
+            <caption class="sr-only">Limits per plugin run</caption>
+            <tbody>
+              <tr><th scope="row">Time per run</th><td>1 s</td></tr>
+              <tr><th scope="row">Memory</th><td>4 MiB</td></tr>
+              <tr><th scope="row">Module size</th><td>1 MiB</td></tr>
+              <tr><th scope="row">Actions per run</th><td>20</td></tr>
+              <tr><th scope="row">Log lines per run</th><td>50</td></tr>
+              <tr><th scope="row">Host imports</th><td><code>leyra</code> only</td></tr>
+            </tbody>
+          </table>
+          <p style="margin-top: 18px"><a href="docs/plugins.html">Write your first plugin</a></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="roles" aria-labelledby="roles-title">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="roles-title">Five roles, checked on every request</h2>
+        <p>Roles apply per workspace. Guests can be given access to a single page (and its subpages) or a single database.</p>
+      </div>
+      <div class="roles-wrap">
+        <table class="roles">
+          <thead>
+            <tr><th scope="col" style="text-align: left">What they can do</th><th scope="col">Viewer</th><th scope="col">Commenter</th><th scope="col">Editor</th><th scope="col">Admin</th><th scope="col">Owner</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Read pages, databases and search</th><td><span class="yes" aria-label="Yes"></span></td><td><span class="yes" aria-label="Yes"></span></td><td><span class="yes" aria-label="Yes"></span></td><td><span class="yes" aria-label="Yes"></span></td><td><span class="yes" aria-label="Yes"></span></td></tr>
+            <tr><th scope="row">Edit pages, entries and views, upload files</th><td><span class="no" aria-label="No"></span></td><td><span class="no" aria-label="No"></span></td><td><span class="yes" aria-label="Yes"></span></td><td><span class="yes" aria-label="Yes"></span></td><td><span class="yes" aria-label="Yes"></span></td></tr>
+            <tr><th scope="row">Invite members, share pages, read the audit log</th><td><span class="no" aria-label="No"></span></td><td><span class="no" aria-label="No"></span></td><td><span class="no" aria-label="No"></span></td><td><span class="yes" aria-label="Yes"></span></td><td><span class="yes" aria-label="Yes"></span></td></tr>
+            <tr><th scope="row">Install plugins</th><td><span class="no" aria-label="No"></span></td><td><span class="no" aria-label="No"></span></td><td><span class="no" aria-label="No"></span></td><td><span class="yes" aria-label="Yes"></span></td><td><span class="yes" aria-label="Yes"></span></td></tr>
+            <tr><th scope="row">Grant ownership, delete the workspace</th><td><span class="no" aria-label="No"></span></td><td><span class="no" aria-label="No"></span></td><td><span class="no" aria-label="No"></span></td><td><span class="no" aria-label="No"></span></td><td><span class="yes" aria-label="Yes"></span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="roles-note">
+        Anything you can't see returns 404 rather than 403, so the API never confirms that a page exists. The last owner of a workspace can't
+        be removed.
+      </p>
+    </div>
+  </section>
+
+  <section class="section" id="self-host" aria-labelledby="self-host-title">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="self-host-title">Running on your machine in a few minutes</h2>
+        <p>Docker Compose starts Postgres, Meilisearch, MinIO, MailHog, the API, the sync server and the web app, and runs migrations for you.</p>
+      </div>
+      <div class="selfhost">
+        <div>
+          <div class="terminal">
+            <div class="code-title">Terminal</div>
+            <pre><code><span class="c-prompt">$ </span>git clone https://github.com/berkormanli/leyra.git &amp;&amp; cd leyra
+<span class="c-prompt">$ </span>cp infra/.env.example infra/.env
+<span class="c-prompt">$ </span>bun run stack:up
+<span class="c-out c-dim"># postgres, meilisearch, minio, mailhog, migrate, api, sync, frontend</span>
+<span class="c-prompt">$ </span>bun run stack:smoke
+<span class="c-out c-dim">✔ api /health
+✔ sync /health
+✔ meilisearch /health
+✔ minio live
+…</span>
+<span class="c-out c-ok">smoke: OK</span></code></pre>
+          </div>
+          <div class="selfhost-actions">
+            <a class="btn btn-primary" href="docs/deployment.html">Read the deployment guide</a>
+            <a class="btn btn-quiet" href="docs/quick-start.html">Develop without Docker</a>
+          </div>
+        </div>
+        <table class="ports">
+          <caption>What ends up running</caption>
+          <tbody>
+            <tr><td>Web app (SvelteKit)</td><td>:5173</td></tr>
+            <tr><td>REST API (Bun + Elysia)</td><td>:3000</td></tr>
+            <tr><td>Sync server (WebSocket)</td><td>:3001</td></tr>
+            <tr><td>PostgreSQL</td><td>:5432</td></tr>
+            <tr><td>Meilisearch</td><td>:7700</td></tr>
+            <tr><td>MinIO API and console</td><td>:9000 / :9001</td></tr>
+            <tr><td>MailHog, for magic-link emails</td><td>:8025</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="stack-title">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="stack-title">Built on boring, well-understood parts</h2>
+        <p>TypeScript end to end. Shared code for blocks, the sync protocol and the database engine lives in one package both sides import.</p>
+      </div>
+      <ul class="stack">
+        <li>SvelteKit<span>web app</span></li>
+        <li>Bun + Elysia<span>API</span></li>
+        <li>Yjs<span>CRDT sync</span></li>
+        <li>PostgreSQL + Drizzle<span>storage</span></li>
+        <li>Meilisearch<span>search</span></li>
+        <li>MinIO / S3<span>files</span></li>
+        <li>IndexedDB<span>offline cache</span></li>
+        <li>WebAssembly<span>plugin sandbox</span></li>
+        <li>Playwright<span>end-to-end tests</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="closing" aria-labelledby="closing-title">
+    <div class="wrap">
+      <h2 id="closing-title">Try it with the demo workspace.</h2>
+      <p>
+        <code>bun run dev --seed</code> loads a workspace with a welcome page, a roadmap and a Tasks database with table, board and gallery
+        views already set up.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="docs/quick-start.html">Open the quick start</a>
+        <a class="btn btn-quiet" href="docs/index.html">Browse the docs</a>
+      </div>
+    </div>
+  </section>
+</main>
