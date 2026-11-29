@@ -1,0 +1,3 @@
+[test]
+preload = ["./scripts/test-preload.ts"]
+# Playwright e2e specs live in apps/frontend/tests/e2e and run via `bun run test:e2e`.

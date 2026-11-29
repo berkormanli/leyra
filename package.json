@@ -1,0 +1,32 @@
+{
+  "name": "leyra",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "bun@1.3.11",
+  "workspaces": [
+    "apps/frontend",
+    "apps/backend",
+    "packages/db",
+    "packages/shared",
+    "packages/config/eslint"
+  ],
+  "scripts": {
+    "dev": "bun scripts/dev.ts",
+    "dev:frontend": "bun run --cwd apps/frontend dev",
+    "dev:backend": "bun run --cwd apps/backend dev",
+    "build": "bun run --cwd apps/frontend build",
+    "test": "bun test",
+    "test:db": "bun scripts/test-db.ts",
+    "test:e2e": "bun run --cwd apps/frontend test:e2e",
+    "typecheck": "bun run --cwd packages/shared typecheck && bun run --cwd packages/db typecheck && bun run --cwd apps/backend typecheck && bun run --cwd apps/frontend check",
+    "lint": "bun run typecheck && bun run lint:eslint",
+    "lint:eslint": "bunx eslint --ext .ts,.svelte apps/backend/src apps/frontend/src packages/shared/src packages/db/src",
+    "format": "bunx prettier --write .",
+    "db:generate": "bun run --cwd packages/db generate",
+    "db:migrate": "bun run --cwd packages/db migrate",
+    "db:seed": "bun run --cwd packages/db seed",
+    "stack:up": "docker compose -f infra/docker-compose.yml --env-file infra/.env up -d --build",
+    "stack:down": "docker compose -f infra/docker-compose.yml down",
+    "stack:smoke": "bun scripts/smoke.ts"
+  }
+}

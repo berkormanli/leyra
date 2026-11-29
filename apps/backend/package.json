@@ -1,0 +1,29 @@
+{
+  "name": "@leyra/backend",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/main.ts",
+    "start": "bun src/main.ts",
+    "start:api": "bun src/app.ts",
+    "start:sync": "bun src/sync/server.ts",
+    "test": "bun test",
+    "typecheck": "bunx tsc --noEmit"
+  },
+  "dependencies": {
+    "@leyra/db": "workspace:*",
+    "@leyra/shared": "workspace:*",
+    "drizzle-orm": "^0.38.4",
+    "elysia": "^1.0.0",
+    "jose": "^5.9.3",
+    "meilisearch": "^0.41.0",
+    "postgres": "^3.4.4",
+    "yjs": "^13.6.10"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "bun-types": "^1.1.34",
+    "typescript": "^5.5.0"
+  }
+}

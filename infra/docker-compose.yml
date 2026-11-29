@@ -1,0 +1,131 @@
+# Full local stack (TECHNICAL_SOURCE_OF_TRUTH.md §9).
+#   cp infra/.env.example infra/.env && bun run stack:up && bun run stack:smoke
+name: leyra
+
+x-backend-env: &backend-env
+  NODE_ENV: production
+  DRIZZLE_DATABASE_URL: ${DRIZZLE_DATABASE_URL:-postgres://postgres:postgres@postgres:5432/leyra}
+  JWT_SECRET: ${JWT_SECRET:-changeme}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+  APP_URL: ${APP_URL:-http://localhost:5173}
+  SECURE_COOKIES: ${SECURE_COOKIES:-false}
+  MAGIC_LINK_DEV_EXPOSE: ${MAGIC_LINK_DEV_EXPOSE:-false}
+  MEILI_HOST: http://meilisearch:7700
+  MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-devkey}
+  MINIO_ENDPOINT: http://minio:9000
+  MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
+  MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minio}
+  MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minio123}
+  MINIO_BUCKET: ${MINIO_BUCKET:-files}
+  SMTP_HOST: mailhog
+  SMTP_PORT: "1025"
+  API_PORT: "3000"
+  SYNC_PORT: "3001"
+
+services:
+  migrate:
+    build: { context: .., dockerfile: infra/Dockerfile.backend }
+    working_dir: /app/packages/db
+    command: ["bun", "src/migrate.ts"]
+    environment: *backend-env
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    build: { context: .., dockerfile: infra/Dockerfile.backend }
+    command: ["bun", "src/app.ts"]
+    environment: *backend-env
+    ports: ["3000:3000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      meilisearch: { condition: service_healthy }
+      minio: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://localhost:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  sync:
+    build: { context: .., dockerfile: infra/Dockerfile.backend }
+    command: ["bun", "src/sync/server.ts"]
+    environment: *backend-env
+    ports: ["3001:3001"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://localhost:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  frontend:
+    build: { context: .., dockerfile: infra/Dockerfile.frontend }
+    environment:
+      PUBLIC_API_BASE: ${PUBLIC_API_BASE:-http://localhost:3000}
+      PUBLIC_SYNC_URL: ${PUBLIC_SYNC_URL:-ws://localhost:3001}
+      ORIGIN: ${APP_URL:-http://localhost:5173}
+    ports: ["5173:5173"]
+    depends_on:
+      api: { condition: service_healthy }
+      sync: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5173/login"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: leyra
+    ports: ["${POSTGRES_HOST_PORT:-5432}:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d leyra"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.8
+    environment:
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-devkey}
+    ports: ["${MEILI_HOST_PORT:-7700}:7700"]
+    volumes: [meili:/meili_data]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:7700/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # MinIO no longer publishes community images to Docker Hub/quay; Bitnami's legacy build is used.
+  # MINIO_DEFAULT_BUCKETS creates the upload bucket on first start.
+  minio:
+    image: bitnamilegacy/minio:2025.5.24
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minio123}
+      MINIO_DEFAULT_BUCKETS: ${MINIO_BUCKET:-files}
+      MINIO_API_CORS_ALLOW_ORIGIN: "*"
+    ports: ["${MINIO_HOST_PORT:-9000}:9000", "${MINIO_CONSOLE_HOST_PORT:-9001}:9001"]
+    volumes: [minio:/bitnami/minio/data]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    ports: ["1025:1025", "8025:8025"]
+
+volumes:
+  pgdata:
+  meili:
+  minio:

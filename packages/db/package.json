@@ -1,0 +1,29 @@
+{
+  "name": "@leyra/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/schema/index.ts",
+    "./src/schema": "./src/schema/index.ts",
+    "./src/schema/*": "./src/schema/*.ts",
+    "./migrate": "./src/migrate.ts"
+  },
+  "scripts": {
+    "generate": "bunx drizzle-kit generate",
+    "migrate": "bun src/migrate.ts",
+    "seed": "bun seeds/seed.ts",
+    "test": "bun test",
+    "typecheck": "bunx tsc --noEmit"
+  },
+  "dependencies": {
+    "@leyra/shared": "workspace:*",
+    "drizzle-orm": "^0.38.4",
+    "postgres": "^3.4.4"
+  },
+  "devDependencies": {
+    "bun-types": "^1.1.34",
+    "drizzle-kit": "^0.24.2",
+    "typescript": "^5.5.0"
+  }
+}
