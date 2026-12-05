@@ -170,6 +170,11 @@ export class AuthService {
     return toPublic(updated);
   }
 
+  /** Starts a normal session for an already-authenticated user (Pulsar Hub sign-in). */
+  startSession(user: { id: string; email: string; name: string | null }, userAgent?: string): Promise<IssuedTokens> {
+    return this.issueTokens(user, undefined, userAgent);
+  }
+
   async findByEmail(email: string) {
     const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
     return user ?? null;

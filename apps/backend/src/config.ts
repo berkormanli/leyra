@@ -69,7 +69,18 @@ export const config = {
     versionIntervalMs: num(env.SYNC_VERSION_INTERVAL_MS, 10 * 60_000),
     roomIdleMs: num(env.SYNC_ROOM_IDLE_MS, 60_000)
   },
-  logRequests: bool(env.LOG_REQUESTS, !(env.NODE_ENV === "test"))
+  logRequests: bool(env.LOG_REQUESTS, !(env.NODE_ENV === "test")),
+  /** Pulsar Hub integration (README "Pulsar Hub"). */
+  hub: {
+    /** Shared with the Hub (its HUB_SSO_SECRET). Unset: POST /api/v1/auth/hub answers 404. */
+    ssoSecret: env.LEYRA_HUB_SSO_SECRET || "",
+    /** Workspace Hub users join (created on first sign-in when missing). Unset: the only workspace, or a new "Pulsar". */
+    workspaceSlug: env.LEYRA_HUB_WORKSPACE_SLUG || ""
+  },
+  /** Directory of the built SPA (pulsar-hub products/leyra/dist); the API serves it with an index.html fallback. */
+  webDir: env.LEYRA_WEB_DIR || "",
+  /** `bun src/app.ts` also serves the sync WebSocket on the API port (/sync). main.ts always does. */
+  syncOnApi: bool(env.SYNC_ON_API, false)
 };
 
 export type AppConfig = typeof config;

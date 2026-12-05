@@ -4,6 +4,8 @@ import { authService, type IssuedTokens } from "../modules/auth/service";
 import { ACCESS_COOKIE, REFRESH_COOKIE } from "../modules/auth/middleware";
 import { RateLimiter } from "../modules/auth/rate-limit";
 import { audit } from "../modules/audit/service";
+import { fromRequest, HubSsoError } from "../modules/auth/hubsso";
+import { provisionHubUser } from "../modules/auth/hub";
 import { authed, type App, type RouteCtx } from "./context";
 
 export const authLimiter = new RateLimiter(config.auth.rateLimitPerMinute);
@@ -53,6 +55,38 @@ export const registerAuthRoutes = (app: App) => {
     limit(request, "login", email.toLowerCase());
     const tokens = await authService.login({ email, password: String(b.password ?? "") }, request.headers.get("user-agent") ?? undefined);
     await audit.record({ actorId: tokens.user.id, action: "auth.login", resourceType: "user", resourceId: tokens.user.id, ip: clientIp(request) });
+    return withSession(tokens);
+  });
+
+  /**
+   * Pulsar Hub sign-in: the Hub's gateway adds a signed X-Pulsar-Hub-Assertion; with
+   * LEYRA_HUB_SSO_SECRET set, a valid assertion for "leyra" finds or creates the user (and their
+   * workspace membership, see provisionHubUser) and starts the same session as /login does.
+   * Without the secret the route doesn't exist (404), so a standalone Leyra behaves as before.
+   */
+  app.post("/api/v1/auth/hub", async ({ request }: RouteCtx) => {
+    if (!config.hub.ssoSecret) throw new HttpError(404, "not_found", "route not found");
+    let assertion;
+    try {
+      assertion = fromRequest(request, config.hub.ssoSecret, "leyra");
+    } catch (err) {
+      if (err instanceof HubSsoError) {
+        throw new HttpError(401, "unauthorized", err.kind === "missing" ? "sign in to the Pulsar Hub first" : "the Pulsar Hub sign-in could not be verified");
+      }
+      throw err;
+    }
+    limit(request, "hub", assertion.email);
+    const provisioned = await provisionHubUser(assertion);
+    const tokens = await authService.startSession(provisioned.user, request.headers.get("user-agent") ?? undefined);
+    await audit.record({
+      workspaceId: provisioned.workspaceId,
+      actorId: provisioned.user.id,
+      action: "auth.hub_login",
+      resourceType: "user",
+      resourceId: provisioned.user.id,
+      metadata: { role: provisioned.role, createdWorkspace: provisioned.createdWorkspace },
+      ip: clientIp(request)
+    });
     return withSession(tokens);
   });
 

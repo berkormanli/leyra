@@ -11,3 +11,5 @@ coverage
 apps/frontend/test-results
 apps/frontend/playwright-report
 packages/db/drizzle
+# Static build of the React web app (bun run build-web-hub), served with LEYRA_WEB_DIR
+apps/backend/web/

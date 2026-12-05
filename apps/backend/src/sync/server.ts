@@ -2,13 +2,13 @@ import { config } from "../config";
 import { logger } from "../logger";
 import { registerSearchHooks } from "../modules/search/indexer";
 import { startSyncJobs } from "../modules/jobs/scheduler";
-import { createSyncServer } from "./ws";
+import { createSyncHandlers, createSyncServer, type SyncHandlers } from "./ws";
 
-/** Standalone sync service entry (compose service `sync`, port 3001). */
-export const startSync = (port = config.syncPort) => {
+/** Standalone sync service entry (compose service `sync`, port 3001). Pass `handlers` to share rooms with the API port. */
+export const startSync = (port = config.syncPort, handlers: SyncHandlers = createSyncHandlers()) => {
   registerSearchHooks();
   const stopJobs = startSyncJobs();
-  const sync = createSyncServer({ port });
+  const sync = createSyncServer({ port }, handlers);
   return {
     sync,
     stop: async () => {

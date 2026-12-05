@@ -7,6 +7,9 @@ import { registerSearchHooks } from "./modules/search/indexer";
 import { startApiJobs } from "./modules/jobs/scheduler";
 import { registerAutomationHooks } from "./modules/automations/service";
 import { registerPluginHooks } from "./modules/plugins/service";
+import { startSyncJobs } from "./modules/jobs/scheduler";
+import { createSyncHandlers, type ConnData, type SyncHandlers } from "./sync/ws";
+import { createWebHandler } from "./web";
 
 const CORS_HEADERS = "authorization, content-type, x-leyra-client";
 const CORS_METHODS = "GET, POST, PATCH, PUT, DELETE, OPTIONS";
@@ -38,9 +41,10 @@ export const createApp = () => {
 
 /**
  * Fetch handler wrapping the Elysia app with CORS (credentialed, allow-listed origins)
- * and structured request logging.
+ * and structured request logging. With `webDir` it also serves the built SPA (see web.ts).
  */
-export const createApiHandler = (app = createApp()) => {
+export const createApiHandler = (app = createApp(), opts: { webDir?: string } = {}) => {
+  const web = opts.webDir ? createWebHandler(opts.webDir) : null;
   return async (request: Request): Promise<Response> => {
     const started = performance.now();
     const origin = request.headers.get("origin");
@@ -49,7 +53,7 @@ export const createApiHandler = (app = createApp()) => {
     }
     let response: Response;
     try {
-      response = await app.handle(request);
+      response = (web && (await web(request))) || (await app.handle(request));
     } catch (err) {
       logger.error("request failed", { error: String(err) });
       response = json({ error: "internal", message: "internal server error" }, 500);
@@ -67,13 +71,28 @@ export const createApiHandler = (app = createApp()) => {
   };
 };
 
-export const startApi = (port = config.apiPort) => {
+export interface StartApiOptions {
+  /** Also serve the sync WebSocket on this port at /sync (same rooms as the sync server using them). */
+  sync?: SyncHandlers;
+  /** Built SPA to serve (defaults to LEYRA_WEB_DIR). */
+  webDir?: string;
+}
+
+export const startApi = (port = config.apiPort, opts: StartApiOptions = {}) => {
   registerSearchHooks();
   registerAutomationHooks();
   registerPluginHooks();
   const stopJobs = startApiJobs();
-  const server = Bun.serve({ port, fetch: createApiHandler() });
-  logger.info("api listening", { url: `http://${server.hostname}:${server.port}` });
+  const handler = createApiHandler(createApp(), { webDir: opts.webDir ?? config.webDir });
+  const sync = opts.sync;
+  const server = sync
+    ? Bun.serve<ConnData>({
+        port,
+        fetch: (req, srv) => (new URL(req.url).pathname === "/sync" ? sync.fetch(req, srv) : handler(req)),
+        websocket: sync.websocket
+      })
+    : Bun.serve({ port, fetch: handler });
+  logger.info("api listening", { url: `http://${server.hostname}:${server.port}`, sync: Boolean(sync), web: opts.webDir ?? config.webDir ?? "" });
   return {
     server,
     stop: () => {
@@ -84,9 +103,15 @@ export const startApi = (port = config.apiPort) => {
 };
 
 if (import.meta.main) {
-  const { stop } = startApi();
-  const shutdown = () => {
+  // SYNC_ON_API: this process also hosts the sync WebSocket at /sync (one upstream behind the Pulsar
+  // Hub gateway). Don't also run the separate sync service then, or route all clients to one of them.
+  const syncHandlers = config.syncOnApi ? createSyncHandlers() : undefined;
+  const stopSyncJobs = syncHandlers ? startSyncJobs() : undefined;
+  const { stop } = startApi(config.apiPort, { sync: syncHandlers });
+  const shutdown = async () => {
     stop();
+    stopSyncJobs?.();
+    await syncHandlers?.stop();
     process.exit(0);
   };
   process.on("SIGINT", shutdown);

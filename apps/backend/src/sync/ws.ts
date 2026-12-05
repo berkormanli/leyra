@@ -1,4 +1,4 @@
-import type { Server, ServerWebSocket } from "bun";
+import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import * as Y from "yjs";
 import {
   canEdit,
@@ -100,12 +100,12 @@ const send = (ws: Conn, message: ServerMessage) => {
 };
 
 /**
- * Dedicated sync WebSocket server (TECHNICAL_SOURCE_OF_TRUTH.md §5):
+ * Sync WebSocket handlers (TECHNICAL_SOURCE_OF_TRUTH.md §5):
  * - `ws://host:3001/sync?docId=page:<id>&token=<access>` (token may also come from the access cookie)
  * - persists every Yjs update as a delta, snapshots every N updates or T ms, recovers snapshot + deltas on join
  * - relays awareness (presence/cursors) and view selection; viewers/commenters are read-only
  */
-export const createSyncServer = (options: SyncServerOptions = {}) => {
+export const createSyncHandlers = (options: SyncServerOptions = {}) => {
   const store = options.store ?? docStore;
   const access = options.access ?? defaultAccess;
   const snapshotEvery = options.snapshotEveryUpdates ?? config.sync.snapshotEveryUpdates;
@@ -315,128 +315,125 @@ export const createSyncServer = (options: SyncServerOptions = {}) => {
     return authenticateToken(token, url.searchParams.get("token") ? "query" : "cookie");
   };
 
-  const server: Server<ConnData> = Bun.serve<ConnData>({
-    port: options.port ?? config.syncPort,
-    async fetch(req, srv) {
-      const url = new URL(req.url);
-      if (url.pathname === "/health") {
-        return Response.json({ status: "ok", service: "sync", rooms: rooms.size, connections: Array.from(rooms.values()).reduce((n, r) => n + r.conns.size, 0) });
-      }
-      if (url.pathname !== "/sync") return new Response("Not Found", { status: 404 });
-      const parsed = parseDocId(url.searchParams.get("docId") ?? "");
-      if (!parsed) return new Response("invalid docId", { status: 400 });
-      let auth: AuthContext;
-      let role: Role;
+  /** Bun.serve fetch: answers /health and upgrades /sync?docId=… after authenticating. */
+  const fetch = async (req: Request, srv: Server<ConnData>): Promise<Response | undefined> => {
+    const url = new URL(req.url);
+    if (url.pathname === "/health") {
+      return Response.json({ status: "ok", service: "sync", rooms: rooms.size, connections: Array.from(rooms.values()).reduce((n, r) => n + r.conns.size, 0) });
+    }
+    if (url.pathname !== "/sync") return new Response("Not Found", { status: 404 });
+    const parsed = parseDocId(url.searchParams.get("docId") ?? "");
+    if (!parsed) return new Response("invalid docId", { status: 400 });
+    let auth: AuthContext;
+    let role: Role;
+    try {
+      auth = await authenticate(req);
+      ({ role } = await access(parsed, auth));
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : 500;
+      if (status === 500) logger.error("sync auth failed", { error: String(err) });
+      return new Response(err instanceof HttpError ? err.message : "error", { status });
+    }
+    const data: ConnData = {
+      connId: crypto.randomUUID(),
+      room: parsed.room,
+      kind: parsed.kind,
+      id: parsed.id,
+      userId: auth.userId,
+      name: auth.name || auth.email,
+      role,
+      readOnly: !canEdit(role),
+      lastAwarenessAt: 0
+    };
+    if (srv.upgrade(req, { data })) return undefined;
+    return new Response("Upgrade failed", { status: 400 });
+  };
+
+  const websocket: WebSocketHandler<ConnData> = {
+    maxPayloadLength: MAX_PAYLOAD,
+    idleTimeout: 120,
+    async open(ws) {
+      const parsed: ParsedDocId = { kind: ws.data.kind, id: ws.data.id, room: ws.data.room };
+      const room = getRoom(parsed);
+      room.conns.add(ws);
       try {
-        auth = await authenticate(req);
-        ({ role } = await access(parsed, auth));
+        await room.ready;
       } catch (err) {
-        const status = err instanceof HttpError ? err.status : 500;
-        if (status === 500) logger.error("sync auth failed", { error: String(err) });
-        return new Response(err instanceof HttpError ? err.message : "error", { status });
+        logger.error("room load failed", { room: room.key, error: String(err) });
+        send(ws, { type: "error", message: "failed to load document" });
+        ws.close(1011, "load failed");
+        return;
       }
-      const data: ConnData = {
-        connId: crypto.randomUUID(),
-        room: parsed.room,
-        kind: parsed.kind,
-        id: parsed.id,
-        userId: auth.userId,
-        name: auth.name || auth.email,
-        role,
-        readOnly: !canEdit(role),
-        lastAwarenessAt: 0
-      };
-      if (srv.upgrade(req, { data })) return undefined;
-      return new Response("Upgrade failed", { status: 400 });
+      send(ws, { type: "ready", docId: room.key, clientId: ws.data.connId, role: ws.data.role, readOnly: ws.data.readOnly, persistent: room.persistent });
+      if (room.doc) {
+        send(ws, {
+          type: "sync",
+          initial: true,
+          payload: toBase64(Y.encodeStateAsUpdate(room.doc)),
+          stateVector: toBase64(Y.encodeStateVector(room.doc))
+        });
+      }
+      if (room.awareness.size > 0) send(ws, { type: "awareness", states: Array.from(room.awareness.values()) });
+      if (room.lastViewSelect) ws.send(room.lastViewSelect);
     },
-    websocket: {
-      maxPayloadLength: MAX_PAYLOAD,
-      idleTimeout: 120,
-      async open(ws) {
-        const parsed: ParsedDocId = { kind: ws.data.kind, id: ws.data.id, room: ws.data.room };
-        const room = getRoom(parsed);
-        room.conns.add(ws);
-        try {
-          await room.ready;
-        } catch (err) {
-          logger.error("room load failed", { room: room.key, error: String(err) });
-          send(ws, { type: "error", message: "failed to load document" });
-          ws.close(1011, "load failed");
-          return;
+    async message(ws, raw) {
+      const room = rooms.get(ws.data.room);
+      if (!room) return;
+      await room.ready.catch(() => undefined);
+      if (typeof raw !== "string") {
+        // Binary frames are treated as raw Yjs updates (compact alternative to the JSON envelope).
+        handleSync(ws, room, toBase64(new Uint8Array(raw)));
+        return;
+      }
+      const message = parseClientMessage(raw);
+      if (!message) {
+        send(ws, { type: "error", message: "unrecognised message" });
+        return;
+      }
+      switch (message.type) {
+        case "sync":
+          handleSync(ws, room, message.payload);
+          break;
+        case "awareness":
+          handleAwareness(ws, room, message.payload);
+          break;
+        case "ping":
+          send(ws, { type: "pong", serverTime: Date.now() });
+          break;
+        case "view_select": {
+          const enriched: ServerMessage = {
+            type: "view_select",
+            viewId: message.viewId.slice(0, 64),
+            actorId: ws.data.userId,
+            actorName: ws.data.name,
+            server: true,
+            serverTime: Date.now()
+          };
+          room.lastViewSelect = JSON.stringify(enriched);
+          broadcast(room, enriched, ws);
+          break;
         }
-        send(ws, { type: "ready", docId: room.key, clientId: ws.data.connId, role: ws.data.role, readOnly: ws.data.readOnly, persistent: room.persistent });
-        if (room.doc) {
-          send(ws, {
-            type: "sync",
-            initial: true,
-            payload: toBase64(Y.encodeStateAsUpdate(room.doc)),
-            stateVector: toBase64(Y.encodeStateVector(room.doc))
-          });
-        }
-        if (room.awareness.size > 0) send(ws, { type: "awareness", states: Array.from(room.awareness.values()) });
-        if (room.lastViewSelect) ws.send(room.lastViewSelect);
-      },
-      async message(ws, raw) {
-        const room = rooms.get(ws.data.room);
-        if (!room) return;
-        await room.ready.catch(() => undefined);
-        if (typeof raw !== "string") {
-          // Binary frames are treated as raw Yjs updates (compact alternative to the JSON envelope).
-          handleSync(ws, room, toBase64(new Uint8Array(raw)));
-          return;
-        }
-        const message = parseClientMessage(raw);
-        if (!message) {
-          send(ws, { type: "error", message: "unrecognised message" });
-          return;
-        }
-        switch (message.type) {
-          case "sync":
-            handleSync(ws, room, message.payload);
-            break;
-          case "awareness":
-            handleAwareness(ws, room, message.payload);
-            break;
-          case "ping":
-            send(ws, { type: "pong", serverTime: Date.now() });
-            break;
-          case "view_select": {
-            const enriched: ServerMessage = {
-              type: "view_select",
-              viewId: message.viewId.slice(0, 64),
-              actorId: ws.data.userId,
-              actorName: ws.data.name,
-              server: true,
-              serverTime: Date.now()
-            };
-            room.lastViewSelect = JSON.stringify(enriched);
-            broadcast(room, enriched, ws);
-            break;
-          }
-        }
-      },
-      close(ws) {
-        const room = rooms.get(ws.data.room);
-        if (!room) return;
-        room.conns.delete(ws);
-        if (room.awareness.delete(ws.data.connId)) {
-          broadcast(room, { type: "awareness", states: [], removed: [ws.data.connId] });
-        }
-        if (room.conns.size === 0) {
-          void snapshot(room).finally(() => {
-            if (room.conns.size > 0) return;
-            room.idleTimer = setTimeout(() => disposeRoom(room), roomIdleMs);
-          });
-        }
+      }
+    },
+    close(ws) {
+      const room = rooms.get(ws.data.room);
+      if (!room) return;
+      room.conns.delete(ws);
+      if (room.awareness.delete(ws.data.connId)) {
+        broadcast(room, { type: "awareness", states: [], removed: [ws.data.connId] });
+      }
+      if (room.conns.size === 0) {
+        void snapshot(room).finally(() => {
+          if (room.conns.size > 0) return;
+          room.idleTimer = setTimeout(() => disposeRoom(room), roomIdleMs);
+        });
       }
     }
-  });
-
-  logger.info("sync listening", { url: `ws://${server.hostname}:${server.port}/sync?docId=<page:id>` });
+  };
 
   return {
-    server,
-    port: server.port,
+    fetch,
+    websocket,
     rooms,
     /** Snapshots every dirty room (tests / graceful shutdown). */
     async flush() {
@@ -452,6 +449,32 @@ export const createSyncServer = (options: SyncServerOptions = {}) => {
       }
       rooms.clear();
       if (unlisten) await unlisten().catch(() => undefined);
+    }
+  };
+};
+
+export type SyncHandlers = ReturnType<typeof createSyncHandlers>;
+
+/**
+ * Dedicated sync WebSocket server (compose service `sync`, port 3001). The API process can serve the
+ * same handlers on its own port as well (startApi's `sync` option), so one upstream carries both.
+ */
+export const createSyncServer = (options: SyncServerOptions = {}, handlers: SyncHandlers = createSyncHandlers(options)) => {
+  const server: Server<ConnData> = Bun.serve<ConnData>({
+    port: options.port ?? config.syncPort,
+    fetch: handlers.fetch,
+    websocket: handlers.websocket
+  });
+  logger.info("sync listening", { url: `ws://${server.hostname}:${server.port}/sync?docId=<page:id>` });
+  return {
+    server,
+    port: server.port,
+    rooms: handlers.rooms,
+    handlers,
+    /** Snapshots every dirty room (tests / graceful shutdown). */
+    flush: () => handlers.flush(),
+    async stop() {
+      await handlers.stop();
       server.stop(true);
     }
   };

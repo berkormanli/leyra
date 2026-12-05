@@ -59,6 +59,7 @@ If a local Postgres already uses port 5432, set `POSTGRES_HOST_PORT=55432` in `i
 | `bun run lint` | TypeScript (all packages) + svelte-check + ESLint |
 | `bun run db:migrate` / `db:seed` / `db:generate` | Apply SQL migrations / load demo data / draft SQL from schema changes |
 | `bun run build` | Production build of the frontend (adapter-node) |
+| `bun run build-web-hub` | Build the React web app from `../pulsar-hub` (`HUB_REPO=…`) into `apps/backend/web` |
 | `bun run stack:up` / `stack:down` / `stack:smoke` | Docker compose stack lifecycle and smoke test |
 
 ## Repository layout
@@ -73,3 +74,32 @@ infra             Dockerfiles, docker-compose, .env template
 docs              API reference, RTM, demos per milestone, manual verification
 scripts           dev orchestrator, test preload, test-db runner, smoke test
 ```
+
+## Pulsar Hub
+
+The web UI now also lives in the `pulsar-hub` repository as a React app (`products/leyra`, package
+`@pulsar/leyra`): a Hub module that opens Leyra in a Pulsar Hub window, and a standalone static SPA.
+`apps/frontend` (SvelteKit) is unchanged and still works against the same API.
+
+- `bun run build-web-hub` builds `@pulsar/leyra` from `../pulsar-hub` (or `HUB_REPO=…`) and copies
+  `products/leyra/dist` to `apps/backend/web` (git-ignored).
+- `LEYRA_WEB_DIR=apps/backend/web` (any path to that build) makes the API serve the SPA itself:
+  GET/HEAD outside `/api/`, `/health` and `/sync` get the file, or `index.html` for client routes
+  (hashed `/assets/*` are cached for a year, `index.html` is `no-cache`). No Node server is needed.
+- The API port also serves the sync WebSocket at `/sync` (`src/main.ts` always; `src/app.ts` with
+  `SYNC_ON_API=1`, then don't also run the separate `sync` service, or route every client to one of
+  them, since rooms live in one process). So one upstream carries the SPA, the API and sync, which
+  is what the Hub's gateway needs: `HUB_LEYRA_URL=http://leyra-api:3000`. The React app connects to
+  `/sync` on its own origin (`/p/leyra/sync` inside the Hub) with the access token in the query.
+- Hub sign-in: with `LEYRA_HUB_SSO_SECRET` set (the Hub's `HUB_SSO_SECRET`), `POST /api/v1/auth/hub`
+  verifies the gateway's `X-Pulsar-Hub-Assertion` (`src/modules/auth/hubsso.ts`, a port of the Hub's
+  `hubsso` package) and answers like `/api/v1/auth/login` (same cookies and token body). A new person
+  gets an account without a password and joins `LEYRA_HUB_WORKSPACE_SLUG` (created when missing), or
+  the only workspace; when there is none yet, a "Pulsar" workspace is created and they own it. With
+  several workspaces and no slug configured nobody is added; invite them as usual. Existing members
+  keep their role; new ones are admins when they are Hub admins, editors otherwise. Without the
+  secret the route answers 404.
+- Behind the gateway Leyra's cookies live under `/p/leyra` as `pp_leyra_leyra_access` /
+  `pp_leyra_leyra_refresh`; nothing in the app reads them from `document.cookie` (CSRF is the
+  `x-leyra-client` header), so no change was needed there. For plain-HTTP local testing keep
+  `SECURE_COOKIES=false` (the default outside production).

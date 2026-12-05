@@ -15,6 +15,7 @@
     "dev:frontend": "bun run --cwd apps/frontend dev",
     "dev:backend": "bun run --cwd apps/backend dev",
     "build": "bun run --cwd apps/frontend build",
+    "build-web-hub": "bun scripts/build-web-hub.ts",
     "test": "bun test",
     "test:db": "bun scripts/test-db.ts",
     "test:e2e": "bun run --cwd apps/frontend test:e2e",
