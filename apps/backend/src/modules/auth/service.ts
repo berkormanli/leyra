@@ -33,6 +33,9 @@ const toPublic = (u: { id: string; email: string; name: string | null }): Public
 
 export class AuthService {
   async register(input: { email: string; password: string; name?: string }, userAgent?: string): Promise<IssuedTokens> {
+    if (config.auth.signupDisabled) {
+      throw new HttpError(403, "signup_disabled", "self-registration is disabled on this server; ask an administrator for an invitation");
+    }
     const email = normalizeEmail(input.email);
     this.assertPassword(input.password);
     const existing = await this.findByEmail(email);
@@ -62,6 +65,7 @@ export class AuthService {
   async requestMagicLink(rawEmail: string): Promise<{ status: "sent"; devLink?: string }> {
     const email = normalizeEmail(rawEmail);
     let user = await this.findByEmail(email);
+    if (!user && config.auth.signupDisabled) return { status: "sent" };
     if (!user) {
       [user] = await db.insert(users).values({ email, name: email.split("@")[0] }).returning();
     }

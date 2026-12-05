@@ -18,7 +18,10 @@ export const sendMail = async (mail: OutgoingMail) => {
     return;
   }
   try {
-    await sendSmtp(config.mail.host, config.mail.port, { ...mail, from: config.mail.from });
+    await sendSmtp(
+      { host: config.mail.host, port: config.mail.port, secure: config.mail.secure, user: config.mail.user || undefined, pass: config.mail.pass },
+      { ...mail, from: config.mail.from }
+    );
   } catch (err) {
     logger.error("mail delivery failed", { to: mail.to, error: String(err) });
   }

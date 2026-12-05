@@ -29,11 +29,17 @@ export const config = {
     exposeDevLinks: bool(env.MAGIC_LINK_DEV_EXPOSE, !isProduction),
     secureCookies: bool(env.SECURE_COOKIES, isProduction),
     minPasswordLength: 8,
-    rateLimitPerMinute: num(env.AUTH_RATE_LIMIT, 20)
+    rateLimitPerMinute: num(env.AUTH_RATE_LIMIT, 20),
+    /** Turn off self-registration (password and magic link). Leave off to create the first admin. */
+    signupDisabled: bool(env.DISABLE_SIGNUP, false)
   },
   mail: {
     host: env.SMTP_HOST || "",
     port: num(env.SMTP_PORT, 1025),
+    /** Implicit TLS (port 465). */
+    secure: bool(env.SMTP_SECURE, false),
+    user: env.SMTP_USER || "",
+    pass: env.SMTP_PASS || "",
     from: env.MAIL_FROM || "Leyra <no-reply@leyra.local>"
   },
   storage: {
