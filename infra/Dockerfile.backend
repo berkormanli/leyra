@@ -1,4 +1,14 @@
 # API (port 3000) and sync (port 3001) share this image; the compose command picks the entry point.
+# The UI (a static SPA) is built from the pulsar-hub repository (products/leyra), passed as the
+# "hub" build context:  docker build -f infra/Dockerfile.backend --build-context hub=../pulsar-hub .
+FROM node:22-alpine AS web-builder
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+WORKDIR /hub
+COPY --from=hub . .
+RUN pnpm install --frozen-lockfile --filter "@pulsar/leyra..."
+RUN pnpm --filter @pulsar/leyra typecheck && pnpm --filter @pulsar/leyra build
+
 FROM oven/bun:1.3 AS base
 WORKDIR /app
 COPY package.json bun.lock ./
@@ -10,7 +20,11 @@ COPY packages/config/eslint/package.json packages/config/eslint/
 RUN bun install --frozen-lockfile --production --ignore-scripts
 COPY packages ./packages
 COPY apps/backend ./apps/backend
-ENV NODE_ENV=production
+COPY --from=web-builder /hub/products/leyra/dist /app/web
+# The API serves the SPA and, with SYNC_ON_API, the sync socket at /sync (one upstream for the Hub).
+ENV NODE_ENV=production \
+    LEYRA_WEB_DIR=/app/web \
+    SYNC_ON_API=1
 WORKDIR /app/apps/backend
 EXPOSE 3000 3001
 CMD ["bun", "src/app.ts"]

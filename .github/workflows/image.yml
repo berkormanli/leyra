@@ -24,6 +24,13 @@ jobs:
             dockerfile: infra/Dockerfile.frontend
     steps:
       - uses: actions/checkout@v4
+      # The UI is built from the pulsar-hub repository (products/<product>).
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.HUB_REPO || format('{0}/pulsar-hub', github.repository_owner) }}
+          ref: ${{ vars.HUB_REF || 'main' }}
+          token: ${{ secrets.HUB_REPOS_TOKEN || github.token }}
+          path: .hub
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -42,6 +49,7 @@ jobs:
         with:
           context: .
           file: ${{ matrix.dockerfile }}
+          build-contexts: hub=.hub
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
