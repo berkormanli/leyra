@@ -88,13 +88,14 @@
     <div class="code"><pre><code><span class="c-prompt">$ </span>bun run dev --seed</code></pre></div>
     <p>
       This applies the SQL migrations, loads the demo workspace, then starts the API and sync server in one Bun process on ports 3000 and
-      3001. It also starts the SvelteKit dev server on 5173. Logs from each are prefixed so you can tell them apart.
+      3001. If you've built the web app (<code>bun run build-web-hub</code>, with the pulsar-hub repository next to this one), the API
+      serves it on 3000 too.
     </p>
   </li>
   <li>
     <p class="step-title">Sign in</p>
     <p>
-      Open <a href="http://localhost:5173">http://localhost:5173</a> and sign in as <code>demo@leyra.dev</code> with the password
+      Open <a href="http://localhost:3000">http://localhost:3000</a> and sign in as <code>demo@leyra.dev</code> with the password
       <code>leyra-demo</code>. That account only exists when you seed a development database.
     </p>
   </li>
@@ -127,7 +128,7 @@
     <tr><td><code>bun run db:migrate</code></td><td>Apply pending SQL migrations</td></tr>
     <tr><td><code>bun run db:seed</code></td><td>Load the demo workspace</td></tr>
     <tr><td><code>bun run test</code></td><td>Unit tests for every package. Postgres suites are skipped unless <code>TEST_DATABASE_URL</code> is set</td></tr>
-    <tr><td><code>bun run lint</code></td><td>Type-check every package, run svelte-check and ESLint</td></tr>
+    <tr><td><code>bun run lint</code></td><td>Type-check every package and run ESLint</td></tr>
   </tbody>
 </table></div>
 <p>The full list is in <a href="development.html">Development and testing</a>.</p>

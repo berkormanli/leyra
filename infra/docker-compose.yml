@@ -6,8 +6,8 @@ x-backend-env: &backend-env
   NODE_ENV: production
   DRIZZLE_DATABASE_URL: ${DRIZZLE_DATABASE_URL:-postgres://postgres:postgres@postgres:5432/leyra}
   JWT_SECRET: ${JWT_SECRET:-changeme}
-  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
-  APP_URL: ${APP_URL:-http://localhost:5173}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+  APP_URL: ${APP_URL:-http://localhost:3000}
   SECURE_COOKIES: ${SECURE_COOKIES:-false}
   MAGIC_LINK_DEV_EXPOSE: ${MAGIC_LINK_DEV_EXPOSE:-false}
   MEILI_HOST: http://meilisearch:7700
@@ -22,9 +22,16 @@ x-backend-env: &backend-env
   API_PORT: "3000"
   SYNC_PORT: "3001"
 
+# The backend image builds the web app from pulsar-hub (products/leyra), next to this repo.
+x-backend-build: &backend-build
+  context: ..
+  dockerfile: infra/Dockerfile.backend
+  additional_contexts:
+    hub: ../../pulsar-hub
+
 services:
   migrate:
-    build: { context: .., dockerfile: infra/Dockerfile.backend }
+    build: *backend-build
     working_dir: /app/packages/db
     command: ["bun", "src/migrate.ts"]
     environment: *backend-env
@@ -32,10 +39,15 @@ services:
       postgres: { condition: service_healthy }
     restart: "no"
 
+  # The API also serves the web app (LEYRA_WEB_DIR) and, with SYNC_ON_API, the sync socket at
+  # /sync: open http://localhost:3000.
   api:
-    build: { context: .., dockerfile: infra/Dockerfile.backend }
+    build: *backend-build
     command: ["bun", "src/app.ts"]
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      LEYRA_WEB_DIR: /app/web
+      SYNC_ON_API: "1"
     ports: ["3000:3000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -49,7 +61,7 @@ services:
       start_period: 10s
 
   sync:
-    build: { context: .., dockerfile: infra/Dockerfile.backend }
+    build: *backend-build
     command: ["bun", "src/sync/server.ts"]
     environment: *backend-env
     ports: ["3001:3001"]
@@ -61,22 +73,6 @@ services:
       timeout: 5s
       retries: 6
       start_period: 10s
-
-  frontend:
-    build: { context: .., dockerfile: infra/Dockerfile.frontend }
-    environment:
-      PUBLIC_API_BASE: ${PUBLIC_API_BASE:-http://localhost:3000}
-      PUBLIC_SYNC_URL: ${PUBLIC_SYNC_URL:-ws://localhost:3001}
-      ORIGIN: ${APP_URL:-http://localhost:5173}
-    ports: ["5173:5173"]
-    depends_on:
-      api: { condition: service_healthy }
-      sync: { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5173/login"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
 
   postgres:
     image: postgres:16

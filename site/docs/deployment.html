@@ -49,8 +49,9 @@
     <p class="doc-lede">Run the full Leyra stack with Docker Compose, check it with the smoke test and keep it running.</p>
     <div class="prose">
 <p>
-  <code>infra/docker-compose.yml</code> describes the whole stack: the three Leyra services, a one-off migration job, and the four
-  services they depend on. The images are built from <code>infra/Dockerfile.backend</code> and <code>infra/Dockerfile.frontend</code>.
+  <code>infra/docker-compose.yml</code> describes the whole stack: the two Leyra services, a one-off migration job, and the four
+  services they depend on. The image is built from <code>infra/Dockerfile.backend</code>, which also builds the web app from the
+  pulsar-hub repository (checked out next to this one); the API serves it.
 </p>
 
 <h2 id="start-the-stack">Start the stack<a class="anchor" href="#start-the-stack" aria-label="Link to this section">#</a></h2>
@@ -63,7 +64,7 @@
   <code>stack:smoke</code> then checks every health endpoint. It also registers a user, creates a workspace and a page, searches for it and
   uploads a file.
 </p>
-<p>When it's up, open <a href="http://localhost:5173">localhost:5173</a> and create an account. To stop the stack:</p>
+<p>When it's up, open <a href="http://localhost:3000">localhost:3000</a> and create an account. To stop the stack:</p>
 <div class="code"><pre><code><span class="c-prompt">$ </span>bun run stack:down</code></pre></div>
 <p>Data lives in the named volumes <code>pgdata</code>, <code>meili</code> and <code>minio</code>, so it survives a restart.</p>
 
@@ -71,7 +72,6 @@
 <div class="table-wrap"><table>
   <thead><tr><th>Service</th><th>Image</th><th>Port</th><th>Health check</th></tr></thead>
   <tbody>
-    <tr><td><code>frontend</code></td><td>Built from <code>Dockerfile.frontend</code></td><td>5173</td><td>Fetches <code>/login</code></td></tr>
     <tr><td><code>api</code></td><td>Built from <code>Dockerfile.backend</code></td><td>3000</td><td><code>GET /health</code></td></tr>
     <tr><td><code>sync</code></td><td>Built from <code>Dockerfile.backend</code></td><td>3001</td><td><code>GET /health</code></td></tr>
     <tr><td><code>migrate</code></td><td>Built from <code>Dockerfile.backend</code></td><td>None</td><td>Runs once and exits</td></tr>

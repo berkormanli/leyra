@@ -1,8 +1,8 @@
 # Leyra
 
 Collaborative, offline-first workspace for **pages** (block editor with real-time CRDT sync) and
-**databases** (typed properties with table / board / gallery views). SvelteKit + Bun/Elysia + Yjs +
-PostgreSQL (Drizzle) + Meilisearch + MinIO.
+**databases** (typed properties with table / board / gallery views). Bun/Elysia + Yjs + PostgreSQL (Drizzle) +
+Meilisearch + MinIO; the React web app lives in `pulsar-hub/products/leyra`.
 
 Architecture, decisions and file targets live in [`TECHNICAL_SOURCE_OF_TRUTH.md`](TECHNICAL_SOURCE_OF_TRUTH.md);
 the HTTP/WebSocket reference is [`docs/api.md`](docs/api.md); requirement → code → test mapping is [`docs/rtm.md`](docs/rtm.md).
@@ -32,18 +32,21 @@ Requirements: [Bun](https://bun.sh) ≥ 1.3 and PostgreSQL. Meilisearch/MinIO/Ma
 ```bash
 bun install
 cp infra/.env.example .env              # adjust DRIZZLE_DATABASE_URL etc.
-bun run dev --seed                      # migrate, seed demo data, start api+sync (3000/3001) and web (5173)
+bun run build-web-hub                   # build the web app from ../pulsar-hub into apps/backend/web
+bun run dev --seed                      # migrate, seed demo data, start api+sync (3000/3001) serving the web app
 ```
 
-Open http://localhost:5173 and sign in as `demo@leyra.dev` / `leyra-demo` (development seed only).
+Open http://localhost:3000 and sign in as `demo@leyra.dev` / `leyra-demo` (development seed only).
 
 ### Full stack with Docker
 
 ```bash
 cp infra/.env.example infra/.env
-bun run stack:up                        # postgres, meilisearch, minio, mailhog, migrate, api, sync, frontend
+bun run stack:up                        # postgres, meilisearch, minio, mailhog, migrate, api, sync
 bun run stack:smoke                     # health + end-to-end smoke checks
 ```
+
+The backend image builds the web app from `../pulsar-hub` and the API serves it at http://localhost:3000.
 
 MailHog (magic-link emails) is at http://localhost:8025, the MinIO console at http://localhost:9001.
 If a local Postgres already uses port 5432, set `POSTGRES_HOST_PORT=55432` in `infra/.env`.
@@ -52,13 +55,13 @@ If a local Postgres already uses port 5432, set `POSTGRES_HOST_PORT=55432` in `i
 
 | Command | What it does |
 | --- | --- |
-| `bun run dev [--seed]` | Migrate (and seed), run API + sync server and the SvelteKit dev server |
+| `bun run dev [--seed]` | Migrate (and seed), run API + sync server (serving `apps/backend/web` when built) |
 | `bun run test` | Unit tests for every package (Postgres suites skip without `TEST_DATABASE_URL`) |
 | `bun run test:db` | Full suite incl. Postgres integration tests against `leyra_test` (created if missing) |
-| `bun run test:e2e` | Playwright end-to-end tests against a running stack |
-| `bun run lint` | TypeScript (all packages) + svelte-check + ESLint |
+| `bun run test:e2e` | Playwright end-to-end tests (`apps/e2e`) against a running stack (`PLAYWRIGHT_BASE_URL`, default http://localhost:3000) |
+| `bun run lint` | TypeScript (all packages) + ESLint |
 | `bun run db:migrate` / `db:seed` / `db:generate` | Apply SQL migrations / load demo data / draft SQL from schema changes |
-| `bun run build` | Production build of the frontend (adapter-node) |
+| `bun run build` | Same as `build-web-hub` |
 | `bun run build-web-hub` | Build the React web app from `../pulsar-hub` (`HUB_REPO=…`) into `apps/backend/web` |
 | `bun run stack:up` / `stack:down` / `stack:smoke` | Docker compose stack lifecycle and smoke test |
 
@@ -66,20 +69,19 @@ If a local Postgres already uses port 5432, set `POSTGRES_HOST_PORT=55432` in `i
 
 ```
 apps/backend      Bun + Elysia REST API (src/app.ts) and Yjs sync server (src/sync/ws.ts)
-apps/frontend     SvelteKit SPA: editor (src/lib/editor), databases (src/lib/database), routes
+apps/e2e          Playwright end-to-end specs, run against the API serving the web app
 packages/shared   Block model, Yjs helpers, markdown, sync protocol, database engine, roles, templates, automations, plugin ABI
 packages/db       Drizzle schema, SQL migrations + runner, seeds
 packages/config   Shared ESLint presets
-infra             Dockerfiles, docker-compose, .env template
+infra             Dockerfile.backend, docker-compose, .env template
 docs              API reference, RTM, demos per milestone, manual verification
 scripts           dev orchestrator, test preload, test-db runner, smoke test
 ```
 
 ## Pulsar Hub
 
-The web UI now also lives in the `pulsar-hub` repository as a React app (`products/leyra`, package
-`@pulsar/leyra`): a Hub module that opens Leyra in a Pulsar Hub window, and a standalone static SPA.
-`apps/frontend` (SvelteKit) is unchanged and still works against the same API.
+The UI lives in `pulsar-hub/products/leyra` (a React app, package `@pulsar/leyra`): a Hub module that
+opens Leyra in a Pulsar Hub window, and a standalone static SPA that the API serves.
 
 - `bun run build-web-hub` builds `@pulsar/leyra` from `../pulsar-hub` (or `HUB_REPO=…`) and copies
   `products/leyra/dist` to `apps/backend/web` (git-ignored).

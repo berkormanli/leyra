@@ -20,8 +20,6 @@ jobs:
         include:
           - image: leyra-backend
             dockerfile: infra/Dockerfile.backend
-          - image: leyra-frontend
-            dockerfile: infra/Dockerfile.frontend
     steps:
       - uses: actions/checkout@v4
       # The UI is built from the pulsar-hub repository (products/<product>).

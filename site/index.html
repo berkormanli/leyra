@@ -359,8 +359,7 @@
         <table class="ports">
           <caption>What ends up running</caption>
           <tbody>
-            <tr><td>Web app (SvelteKit)</td><td>:5173</td></tr>
-            <tr><td>REST API (Bun + Elysia)</td><td>:3000</td></tr>
+            <tr><td>REST API and web app (Bun + Elysia)</td><td>:3000</td></tr>
             <tr><td>Sync server (WebSocket)</td><td>:3001</td></tr>
             <tr><td>PostgreSQL</td><td>:5432</td></tr>
             <tr><td>Meilisearch</td><td>:7700</td></tr>
@@ -379,7 +378,7 @@
         <p>TypeScript end to end. Shared code for blocks, the sync protocol and the database engine lives in one package both sides import.</p>
       </div>
       <ul class="stack">
-        <li>SvelteKit<span>web app</span></li>
+        <li>React<span>web app</span></li>
         <li>Bun + Elysia<span>API</span></li>
         <li>Yjs<span>CRDT sync</span></li>
         <li>PostgreSQL + Drizzle<span>storage</span></li>

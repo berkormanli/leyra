@@ -1,8 +1,12 @@
 /**
  * Local development orchestrator: migrates the database, then runs the API + sync server (one Bun
- * process) and the SvelteKit dev server with prefixed logs. Reads `.env` / `infra/.env` if present.
+ * process) with prefixed logs. Reads `.env` / `infra/.env` if present.
  *
- *   bun run dev            # migrate + start everything
+ * The web app lives in pulsar-hub (`products/leyra`): `bun run build-web-hub` builds it into
+ * apps/backend/web, which the API then serves on :3000 (LEYRA_WEB_DIR). For UI work run the Hub's
+ * dev server instead (`pnpm --filter @pulsar/leyra dev` in pulsar-hub, :5180, proxies to :3000).
+ *
+ *   bun run dev            # migrate + start the API + sync server
  *   bun run dev --seed     # also load demo data (demo@leyra.dev / leyra-demo)
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -53,10 +57,13 @@ if (process.argv.includes("--seed")) {
   Bun.spawnSync(["bun", "seeds/seed.ts"], { cwd: join(root, "packages/db"), env: process.env, stdout: "inherit", stderr: "inherit" });
 }
 
-const procs = [
-  run("api+sync", "36", ["bun", "--watch", "src/main.ts"], join(root, "apps/backend")),
-  run("web", "35", ["bunx", "vite", "dev", "--port", "5173", "--strictPort"], join(root, "apps/frontend"))
-];
+const webDir = join(root, "apps/backend/web");
+if (!process.env.LEYRA_WEB_DIR && existsSync(join(webDir, "index.html"))) process.env.LEYRA_WEB_DIR = webDir;
+if (!process.env.LEYRA_WEB_DIR) {
+  console.warn("no web app build: run `bun run build-web-hub` (pulsar-hub next to this repo) to serve it on :3000");
+}
+
+const procs = [run("api+sync", "36", ["bun", "--watch", "src/main.ts"], join(root, "apps/backend"))];
 
 const stop = () => {
   for (const p of procs) p.kill();

@@ -5,4 +5,4 @@
 3. In a database, add views (`+ table / board / gallery`), configure *Filter / Sort*, grouping and visible properties — editors persist configs for everyone; viewers' tweaks stay local (IndexedDB).
 4. Your last selected view is remembered per database; other members see “Alex switched to Board · 10:32”.
 
-Tests: `apps/backend/tests/{pages,databases}.test.ts`, `apps/frontend/tests/database-views.spec.ts`.
+Tests: `apps/backend/tests/{pages,databases}.test.ts`, `pulsar-hub/products/leyra/tests/database-views.test.ts` (pulsar-hub).

@@ -7,7 +7,7 @@ import { config } from "./config";
 /**
  * Development entry: runs the API (3000) and the sync server (3001) in one process. The API port
  * also serves the same sync rooms at /sync, so the web app (and the Pulsar Hub gateway) needs one
- * origin only; 3001 stays for the SvelteKit app.
+ * origin only; 3001 stays for clients that connect to the separate sync port.
  */
 const syncHandlers = createSyncHandlers();
 const api = startApi(config.apiPort, { sync: syncHandlers });

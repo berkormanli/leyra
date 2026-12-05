@@ -18,7 +18,7 @@
 
 <h2>How it fits together</h2>
 <p>
-  Leyra runs as three processes of its own, plus four off-the-shelf services. The web app is a SvelteKit single-page app. The API and
+  Leyra runs as two processes of its own, plus four off-the-shelf services. The web app is a React single-page app, built from the pulsar-hub repository and served by the API. The API and
   the sync server are both Bun processes from <code>apps/backend</code>. They can share one process in development.
 </p>
 <figure class="diagram">
@@ -28,7 +28,7 @@
     <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" class="d-arrow"/></marker></defs>
     <rect x="10" y="85" width="150" height="80" rx="10" class="d-box-accent"/>
     <text x="85" y="117" text-anchor="middle" class="d-title">Browser</text>
-    <text x="85" y="135" text-anchor="middle" class="d-sub">SvelteKit app · :5173</text>
+    <text x="85" y="135" text-anchor="middle" class="d-sub">React app · :3000</text>
     <text x="85" y="151" text-anchor="middle" class="d-sub">Yjs + IndexedDB</text>
 
     <rect x="270" y="30" width="170" height="64" rx="10" class="d-box"/>

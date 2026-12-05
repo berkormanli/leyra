@@ -8,4 +8,4 @@
 6. Stop the API (`Ctrl+C`), keep typing (status turns *Offline*), restart — edits merge automatically.
 7. `⌘Z / ⌘⇧Z` undo/redo only your own changes.
 
-Tests: `apps/frontend/tests/editor-*.test.ts`, `sync-client.test.ts`, `apps/backend/tests/sync.test.ts`.
+Tests: `pulsar-hub/products/leyra/tests/editor-*.test.ts` (pulsar-hub), `sync-client.test.ts`, `apps/backend/tests/sync.test.ts`.

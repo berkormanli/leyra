@@ -3,7 +3,7 @@
 Legend: [x] done, [ ] pending.
 
 ## Monorepo & Tooling
-- [x] Bun workspaces (`apps/frontend`, `apps/backend`, `packages/db`, `packages/shared`, `packages/config/eslint`)
+- [x] Bun workspaces (`apps/backend`, `apps/e2e`, `packages/db`, `packages/shared`, `packages/config/eslint`)
 - [x] SvelteKit + Vite config (vitePreprocess, adapter-node, SPA mode), TS setup
 - [x] Elysia backend bootstrap with route registration + typecheck script
 - [x] Lint config (ESLint presets in `packages/config/eslint`, `.prettierrc`); `bun run lint` = typecheck all packages + svelte-check + ESLint

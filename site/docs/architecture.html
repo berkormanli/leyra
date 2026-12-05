@@ -57,7 +57,7 @@
 <div class="table-wrap"><table>
   <thead><tr><th>Path</th><th>Contents</th></tr></thead>
   <tbody>
-    <tr><td><code>apps/frontend</code></td><td>The SvelteKit app: the editor in <code>src/lib/editor</code>, database views in <code>src/lib/database</code>, the API client, offline storage and routes</td></tr>
+    <tr><td><code>apps/e2e</code></td><td>Playwright end-to-end specs. The web app itself (the editor in <code>src/lib/editor</code>, database views, the API client, offline storage and routes) lives in the pulsar-hub repository, <code>products/leyra</code>, and the API serves its build</td></tr>
     <tr><td><code>apps/backend</code></td><td>The Elysia REST API (<code>src/app.ts</code>), the Yjs sync server (<code>src/sync/ws.ts</code>) and feature modules</td></tr>
     <tr><td><code>packages/shared</code></td><td>Code both sides must agree on: the block model, Yjs layout, Markdown, the sync protocol, the database engine, roles, templates, automations and the plugin ABI</td></tr>
     <tr><td><code>packages/db</code></td><td>Drizzle schema, hand-reviewed SQL migrations and their runner, and seeds</td></tr>

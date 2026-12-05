@@ -52,13 +52,13 @@
 <div class="table-wrap"><table>
   <thead><tr><th>Command</th><th>What it does</th></tr></thead>
   <tbody>
-    <tr><td><code>bun run dev [--seed]</code></td><td>Migrate (and seed), then run the API, sync server and SvelteKit dev server with prefixed logs</td></tr>
-    <tr><td><code>bun run dev:backend</code> / <code>dev:frontend</code></td><td>Run one side only</td></tr>
-    <tr><td><code>bun run build</code></td><td>Production build of the web app (node adapter)</td></tr>
+    <tr><td><code>bun run dev [--seed]</code></td><td>Migrate (and seed), then run the API and sync server, serving the built web app when there is one</td></tr>
+    <tr><td><code>bun run dev:backend</code></td><td>Run the API and sync server only, without migrating</td></tr>
+    <tr><td><code>bun run build</code></td><td>Build the web app from the pulsar-hub repository into <code>apps/backend/web</code> (same as <code>build-web-hub</code>)</td></tr>
     <tr><td><code>bun run test</code></td><td>Unit tests for every package. Postgres suites skip without <code>TEST_DATABASE_URL</code>.</td></tr>
     <tr><td><code>bun run test:db</code></td><td>Everything, including Postgres integration tests against <code>leyra_test</code>, which is created if missing</td></tr>
-    <tr><td><code>bun run test:e2e</code></td><td>Playwright end-to-end tests against a running stack</td></tr>
-    <tr><td><code>bun run lint</code></td><td>Type-check every package, run svelte-check and ESLint</td></tr>
+    <tr><td><code>bun run test:e2e</code></td><td>Playwright end-to-end tests in <code>apps/e2e</code> against a running stack (<code>PLAYWRIGHT_BASE_URL</code>, default <code>http://localhost:3000</code>)</td></tr>
+    <tr><td><code>bun run lint</code></td><td>Type-check every package and run ESLint</td></tr>
     <tr><td><code>bun run format</code></td><td>Prettier over the repository</td></tr>
     <tr><td><code>bun run db:migrate</code></td><td>Apply pending SQL migrations</td></tr>
     <tr><td><code>bun run db:seed</code></td><td>Load the demo workspace (idempotent)</td></tr>
@@ -78,7 +78,7 @@
     automations and plugins, in <code>apps/backend/tests</code>.
   </dd>
   <dt>Frontend</dt>
-  <dd>Editor operations, inline rendering and XSS escaping, shortcuts, clipboard, views, the API client and the sync transport, in <code>apps/frontend/tests</code>.</dd>
+  <dd>Editor operations, inline rendering and XSS escaping, shortcuts, clipboard, views, the API client and the sync transport, in the pulsar-hub repository (<code>products/leyra/tests</code>).</dd>
   <dt>End to end</dt>
   <dd>Playwright: sign-up, workspace and editor persistence, live sync between two sessions, databases and search.</dd>
 </dl>
@@ -92,7 +92,7 @@
 <h2 id="conventions">Conventions<a class="anchor" href="#conventions" aria-label="Link to this section">#</a></h2>
 <ul>
   <li>Files in lower-kebab-case, variables in lowerCamelCase, components and types in UpperCamelCase. Avoid default exports.</li>
-  <li>Strict TypeScript with no implicit <code>any</code>. Svelte 4 markup can't contain TypeScript syntax, so put casts in <code>&lt;script&gt;</code> helpers.</li>
+  <li>Strict TypeScript with no implicit <code>any</code>.</li>
   <li>Anything both client and server rely on goes in <code>packages/shared</code>.</li>
   <li>New features need unit tests, plus integration or end-to-end tests where they apply.</li>
   <li>Ask before adding third-party dependencies beyond the existing stack.</li>

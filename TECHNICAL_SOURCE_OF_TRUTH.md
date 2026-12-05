@@ -5,16 +5,17 @@ and the HTTP/WS reference is `docs/api.md`.
 
 ## 1. High-Level Architecture
 - System overview: Workspace-based collaborative editor with Notion-like pages + lightweight database engine; offline-first with CRDT sync; search and file storage via external services.
-- Tech stack: Frontend SvelteKit (Svelte 4) + TypeScript; Backend Bun + Elysia; Sync via Yjs + WebSocket; DB PostgreSQL via Drizzle; Search Meilisearch; Storage MinIO (S3-compatible); Mail via SMTP (MailHog in dev).
+- Tech stack: Frontend React + TypeScript (in the pulsar-hub repository, `products/leyra`; originally SvelteKit); Backend Bun + Elysia; Sync via Yjs + WebSocket; DB PostgreSQL via Drizzle; Search Meilisearch; Storage MinIO (S3-compatible); Mail via SMTP (MailHog in dev).
 - Module breakdown: Editor core, DB engine (properties, views), Auth (email/password + magic link), Permissions (workspace/member/role + resource grants), Sync server, File storage, Search indexer, Audit trail, Templates, Automations, Plugins (WebAssembly sandbox).
 - Shared code: `packages/shared` holds everything both sides must agree on — block model + validation (`blocks.ts`), Yjs document layout and helpers (`ydoc.ts`), Markdown import/export (`markdown.ts`), WS protocol + base64 (`protocol.ts`), database engine (types, value coercion, filter/sort/group: `database.ts`), roles (`roles.ts`), built-in templates (`templates.ts`), automation model (`automations.ts`) and the plugin manifest/ABI, static module inspection and an example-module encoder (`plugins.ts`).
 - Interaction diagram (conceptual): Client UI ↔ Yjs doc (+ IndexedDB) ↔ Sync WS server ↔ Delta store ↔ Postgres snapshots ↔ Meilisearch indexer; REST API ↔ Postgres; API → sync via Postgres `NOTIFY leyra_rooms`; file uploads via signed URLs to MinIO.
 - Data flow: Page edit → Yjs local update → WS → delta persisted (`page_updates`) + relayed → snapshot (every 50 updates, 30 s, or 3 s after edits pause) → `pages.snapshot` + `blocks` projection + version → `page.changed` event → indexer (2 s debounce) → Meilisearch.
-- Deployment topology: frontend (SvelteKit adapter-node, :5173), api (Elysia REST, :3000), sync (Bun WS, :3001), migrate (one-shot), postgres, meilisearch, minio (+ bucket init), mailhog — `infra/docker-compose.yml`. API and sync can also run in one process for development (`apps/backend/src/main.ts`).
-- Implementation targets: Frontend entry `apps/frontend/src/routes/+layout.svelte`; API bootstrap `apps/backend/src/app.ts` (`createApp`, `createApiHandler`, `startApi`); Sync server `apps/backend/src/sync/ws.ts` (`createSyncServer`) with entry `apps/backend/src/sync/server.ts`. Tests: `apps/frontend/tests/e2e/app.e2e.ts`, `apps/backend/tests/app.test.ts`.
+- Deployment topology: api (Elysia REST, :3000, also serves the static web app via `LEYRA_WEB_DIR` and the sync socket at `/sync` with `SYNC_ON_API`), sync (Bun WS, :3001), migrate (one-shot), postgres, meilisearch, minio (+ bucket init), mailhog — `infra/docker-compose.yml`. API and sync can also run in one process for development (`apps/backend/src/main.ts`).
+- Implementation targets: Frontend entry `pulsar-hub/products/leyra/src/main.tsx` (standalone SPA) and `pulsar-hub/products/leyra/src/module.tsx` (Hub module); API bootstrap `apps/backend/src/app.ts` (`createApp`, `createApiHandler`, `startApi`); Sync server `apps/backend/src/sync/ws.ts` (`createSyncServer`) with entry `apps/backend/src/sync/server.ts`. Tests: `apps/e2e/tests/app.e2e.ts`, `apps/backend/tests/app.test.ts`.
 
-## 2. Frontend Specification (SvelteKit)
-- Project structure: `src/routes` pages, `src/lib/editor` block/editor core, `src/lib/database` views/fields, `src/lib/api` client SDK, `src/lib/components` shell components, `src/lib/stores` session, `src/lib/offline` IndexedDB. Unit tests `apps/frontend/tests/*.test.ts` (bun test with Svelte/`$env` shims from `scripts/test-preload.ts`), e2e `tests/e2e/*.e2e.ts` (Playwright).
+## 2. Frontend Specification
+- Location: the web app lives in the pulsar-hub repository (`pulsar-hub/products/leyra`, React, package `@pulsar/leyra`), built into `apps/backend/web` by `bun run build-web-hub` and served by the API (`LEYRA_WEB_DIR`). It keeps the `src/lib/*` module layout below; the Svelte-specific notes describe the original SvelteKit app it was ported from. Playwright e2e specs stay here in `apps/e2e`.
+- Project structure: `src/routes` pages, `src/lib/editor` block/editor core, `src/lib/database` views/fields, `src/lib/api` client SDK, `src/lib/components` shell components, `src/lib/stores` session, `src/lib/offline` IndexedDB. Unit tests `pulsar-hub/products/leyra/tests/*.test.ts` (Vitest), e2e `apps/e2e/tests/*.e2e.ts` (Playwright).
 - Rendering: SPA (`ssr = false` in the root layout) — the Yjs doc, IndexedDB and session live in the browser; adapter-node serves the shell. Runtime config via `$env/dynamic/public` (`PUBLIC_API_BASE`, `PUBLIC_SYNC_URL`, defaulting to the current host on :3000/:3001).
 - Routing conventions: App routes under `(app)` (auth guard in `(app)/+layout.ts`); workspace scoped under `/w/[workspaceId]` (sidebar layout); pages `/w/[workspaceId]/p/[pageId]`; databases `/w/[workspaceId]/db/[dbId]`; `/w/[workspaceId]/settings`, `/trash`; `/login`, `/login/magic`.
 - State management: Svelte stores with derived selectors; collaboration handles per page from `lib/editor/collab.ts`; session in `lib/stores/session.ts` (access token in memory only); workspace sidebar state in `lib/components/workspace.ts`.
@@ -23,7 +24,7 @@ and the HTTP/WS reference is `docs/api.md`.
 - Database views UI: Table/board/gallery in `lib/database/views/*`; cell editors in `lib/database/fields/CellEditor.svelte`; orchestration (view tabs, filter/sort/group settings, entry drawer, live updates, view-switch awareness) in `lib/database/DatabaseSurface.svelte`; automations panel in `lib/database/AutomationsPanel.svelte`. View state is stored per DB in IndexedDB and synced via REST (editors persist configs; viewers keep local tweaks).
 - Editor toolbar: Floating selection toolbar + slash menu; definitions in `lib/editor/toolbar.ts`; keymap in `lib/editor/keymap.ts` (Mod = ⌘/Ctrl).
 - Offline-first: IndexedDB via `idb` in `lib/offline/db.ts` (stores: `docs` Yjs state, `cache` API responses, `views` view state); `withOfflineCache` serves cached data when the network fails; on reconnect the client sends `Y.encodeStateAsUpdate(doc, serverStateVector)` so offline edits merge; the session survives offline starts using the cached user.
-- Implementation targets: `apps/frontend/src/routes/(app)/w/[workspaceId]/p/[pageId]/+page.svelte`, `apps/frontend/src/lib/editor/Editor.svelte`. Tests: `apps/frontend/tests/editor-ops.test.ts`, `editor-inline.test.ts`, `editor-clipboard.test.ts`, `database-views.spec.ts`, `api-client.test.ts`, `sync-client.test.ts`.
+- Implementation targets: `pulsar-hub/products/leyra/src/pages/PageRoute.tsx`, `pulsar-hub/products/leyra/src/editor/Editor.tsx`. Tests: `pulsar-hub/products/leyra/tests/editor-ops.test.ts`, `editor-inline.test.ts`, `editor-clipboard.test.ts`, `database-views.test.ts`, `api-client.test.ts`, `sync-client.test.ts`.
 
 ## 3. Backend Specification (Bun + Elysia)
 - API surface: REST JSON; versioned under `/api/v1` (full list in `docs/api.md`). Modules: auth (`/auth/register|login|magic|magic/verify|refresh|logout|me`), workspaces (`/workspaces`, `/workspaces/:id/members|tree|audit|templates|trash`), pages (`/pages`, `/pages/:id`, `/blocks`, `/export`, `/versions`, `/permissions`, `/restore`), databases (`/databases`, `/databases/:id/properties|entries|views|automations`), automations (`/automations/:id`, `/runs`), files (`/files/sign`, `/files/metadata`, `/files/:id/download|content`), search (`/search`), health (`/health`).
@@ -56,18 +57,18 @@ and the HTTP/WS reference is `docs/api.md`.
 - Recovery: On connect, server sends the full state (snapshot + deltas since `snapshot.seq`) plus its state vector; the client answers with only what the server lacks (offline edits); conflicts resolved by Yjs merge.
 - Message format (WS): JSON envelope `{type: "sync"|"awareness"|"ping"|"view_select"|…}`; sync payloads are base64-encoded Yjs updates; awareness JSON (see `docs/api.md`).
 - Persistence strategy: deltas folded into snapshots are kept for a 7-day retention window, then compacted (on snapshot and by a 6-hourly job); versions recorded at most every 10 minutes (plus manual save points).
-- Implementation targets: Server `apps/backend/src/sync/ws.ts`, store `apps/backend/src/modules/docs/store.ts`; client bridge `apps/frontend/src/lib/editor/y-transport.ts` + `collab.ts`. Tests: `apps/backend/tests/sync.test.ts`, `apps/frontend/tests/sync-client.test.ts`.
+- Implementation targets: Server `apps/backend/src/sync/ws.ts`, store `apps/backend/src/modules/docs/store.ts`; client bridge `pulsar-hub/products/leyra/src/lib/editor/y-transport.ts` + `collab.ts`. Tests: `apps/backend/tests/sync.test.ts`, `pulsar-hub/products/leyra/tests/sync-client.test.ts`.
 
 ## 6. Editor Core
 - Block model: Base block {id, type, props, children}; types: paragraph, heading, bulleted_list, numbered_list, todo, quote, code, divider, database_view, embed. Text lives in `props.text`.
-- Operations/transforms: insert, split, merge, move, change type, toggle mark, link — pure functions in `apps/frontend/src/lib/editor/ops.ts`, reconciled into Yjs by block id (`reconcileBlocks`); unit tests `apps/frontend/tests/editor-ops.test.ts`.
+- Operations/transforms: insert, split, merge, move, change type, toggle mark, link — pure functions in `pulsar-hub/products/leyra/src/lib/editor/ops.ts`, reconciled into Yjs by block id (`reconcileBlocks`); unit tests `pulsar-hub/products/leyra/tests/editor-ops.test.ts`.
 - Command system: Slash commands in `lib/editor/commands.ts` (fuzzy filter); markdown shortcuts in `lib/editor/parser.ts`; keyboard bindings in `lib/editor/keymap.ts`.
 - Parsing/serialization: Markdown import/export in `packages/shared/src/markdown.ts` (re-exported by `lib/editor/serialize.ts`); clipboard plain text + HTML handling in `lib/editor/clipboard.ts`.
 - Clipboard model: Pasted HTML is tokenised, unsupported tags/attributes/scripts stripped, structure mapped to blocks and inline marks; only http(s)/mailto links survive.
 - Undo/redo: `Y.UndoManager` over the block array, tracking only local-origin transactions (600 ms capture window); ⌘/Ctrl+Z, ⇧⌘Z / Ctrl+Y.
 - Custom properties: Block props validated per type (`validateBlock` / `normalizeBlock` in `packages/shared/src/blocks.ts`, re-exported by `lib/editor/schema.ts`); the API normalises incoming blocks.
 - Rendering abstraction: Renderer registry in `lib/editor/renderers.ts` mapping non-text block types to Svelte components.
-- Implementation targets: `apps/frontend/src/lib/editor/*`. Tests: `apps/frontend/tests/editor-serialization.test.ts`, `editor-clipboard.test.ts`, `editor-inline.test.ts`, `renderers.test.ts`.
+- Implementation targets: `pulsar-hub/products/leyra/src/lib/editor/*`. Tests: `pulsar-hub/products/leyra/tests/editor-serialization.test.ts`, `editor-clipboard.test.ts`, `editor-inline.test.ts`, `renderers.test.ts`.
 
 ## 7. Search (Meilisearch)
 - Indexes: `pages` (id, workspaceId, parentId, title, plaintext, icon, updatedAt) and `db_entries` (id, workspaceId, dbId, dbName, title, properties, text, updatedAt); filterable `workspaceId`, `id`, `dbId`.
@@ -86,8 +87,8 @@ and the HTTP/WS reference is `docs/api.md`.
 - Implementation targets: `apps/backend/src/modules/files/{storage,service}.ts`. Tests: `apps/backend/tests/files.test.ts`.
 
 ## 9. Environment & Infrastructure
-- Docker Compose: frontend, api, sync, migrate, postgres, meilisearch, minio, mailhog — `infra/docker-compose.yml`, images from `infra/Dockerfile.backend` and `infra/Dockerfile.frontend`. MinIO runs from `bitnamilegacy/minio` (MinIO no longer publishes community images to Docker Hub/quay); the bucket is created via `MINIO_DEFAULT_BUCKETS`. Host ports are overridable (`POSTGRES_HOST_PORT`, `MEILI_HOST_PORT`, `MINIO_HOST_PORT`, `MINIO_CONSOLE_HOST_PORT`).
-- Ports: frontend 5173, api 3000, sync 3001 (ws), postgres 5432, meilisearch 7700, minio 9000/9001, mailhog 1025 (SMTP) / 8025 (UI).
+- Docker Compose: api, sync, migrate, postgres, meilisearch, minio, mailhog — `infra/docker-compose.yml`, image from `infra/Dockerfile.backend` (it builds the web app from pulsar-hub, passed as the `hub` build context, and the API serves it). MinIO runs from `bitnamilegacy/minio` (MinIO no longer publishes community images to Docker Hub/quay); the bucket is created via `MINIO_DEFAULT_BUCKETS`. Host ports are overridable (`POSTGRES_HOST_PORT`, `MEILI_HOST_PORT`, `MINIO_HOST_PORT`, `MINIO_CONSOLE_HOST_PORT`).
+- Ports: api 3000 (also the web app and `/sync`), sync 3001 (ws), postgres 5432, meilisearch 7700, minio 9000/9001, mailhog 1025 (SMTP) / 8025 (UI).
 - .env templates: `infra/.env.example` (database, JWT/cookies, Meilisearch, MinIO, SMTP, ports, public URLs). The API reads `API_PORT` only (never `PORT`, which adapter-node uses).
 - Health checks: HTTP `/health` on api (db/search/storage status; 503 without DB) and sync; DB readiness via `pg_isready`; Meili/MinIO via their health endpoints; compose waits on them.
 - Logs/metrics: Structured JSON logs (`apps/backend/src/logger.ts`) incl. per-request method/path/status/latency; Prometheus endpoint still future work.
@@ -96,9 +97,9 @@ and the HTTP/WS reference is `docs/api.md`.
 
 ## 10. AI Agent Development Playbook
 - Naming: lower-kebab for files, lowerCamel for vars, UpperCamel for components/types; avoid default export unless necessary.
-- Folders: `apps/frontend`, `apps/backend`, `packages/db`, `packages/shared`, `packages/config`, `infra`, `docs`, `scripts`.
+- Folders: `apps/backend`, `apps/e2e`, `packages/db`, `packages/shared`, `packages/config`, `infra`, `docs`, `scripts`.
 - Components: colocate with feature; shared components under `lib/components`; no unused props; keep props typed. Svelte 4 markup must not contain TypeScript syntax (casts go in `<script>` helpers).
-- Testing: bun test (backend, shared, db, frontend units with shims), Playwright e2e; Postgres integration tests via `TEST_DATABASE_URL` (database name must contain "test"); new features require unit + integration/e2e where applicable.
+- Testing: bun test (backend, shared, db), Playwright e2e (`apps/e2e`); the web app's unit tests run in pulsar-hub; Postgres integration tests via `TEST_DATABASE_URL` (database name must contain "test"); new features require unit + integration/e2e where applicable.
 - Code style: ESLint (`packages/config/eslint`, `bun run lint:eslint`) + Prettier config (`.prettierrc`); strict TypeScript; no implicit `any`; avoid magic numbers.
 - Documentation updates: Any new module requires an entry here and, if API, a row in `docs/api.md` and `docs/rtm.md`.
 - Ask/refuse: Ask before adding third-party deps beyond stack; refuse patterns that bypass CRDT or permissions.

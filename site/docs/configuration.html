@@ -72,8 +72,8 @@
     <tr><td><code>REFRESH_TOKEN_TTL</code></td><td><code>604800</code></td><td>Refresh-token lifetime in seconds (7 days)</td></tr>
     <tr><td><code>SECURE_COOKIES</code></td><td><code>false</code></td><td>Mark auth cookies <code>Secure</code>. Set to <code>true</code> behind HTTPS.</td></tr>
     <tr><td><code>MAGIC_LINK_DEV_EXPOSE</code></td><td><code>true</code></td><td>Return the magic-link URL in the API response. Development only.</td></tr>
-    <tr><td><code>APP_URL</code></td><td><code>http://localhost:5173</code></td><td>Public web-app address, used to build links in emails</td></tr>
-    <tr><td><code>CORS_ORIGINS</code></td><td><code>http://localhost:5173</code></td><td>Origins allowed to make credentialed requests to the API</td></tr>
+    <tr><td><code>APP_URL</code></td><td><code>http://localhost:3000</code></td><td>Public web-app address, used to build links in emails</td></tr>
+    <tr><td><code>CORS_ORIGINS</code></td><td><code>http://localhost:3000</code></td><td>Origins allowed to make credentialed requests to the API</td></tr>
   </tbody>
 </table></div>
 
@@ -117,14 +117,14 @@
   <tbody>
     <tr><td><code>API_PORT</code></td><td><code>3000</code></td><td>REST API port</td></tr>
     <tr><td><code>SYNC_PORT</code></td><td><code>3001</code></td><td>WebSocket sync port</td></tr>
-    <tr><td><code>PUBLIC_API_BASE</code></td><td><code>http://localhost:3000</code></td><td>API address the web app calls. Read at runtime, so you don't need to rebuild to change it.</td></tr>
-    <tr><td><code>PUBLIC_SYNC_URL</code></td><td><code>ws://localhost:3001</code></td><td>Sync address the web app connects to</td></tr>
+    <tr><td><code>LEYRA_WEB_DIR</code></td><td>None</td><td>Folder with the built web app (<code>bun run build-web-hub</code>) that the API serves. The Docker image sets <code>/app/web</code>.</td></tr>
+    <tr><td><code>SYNC_ON_API</code></td><td>None</td><td>Set to <code>1</code> to also serve the sync socket at <code>/sync</code> on the API port, where the web app connects</td></tr>
   </tbody>
 </table></div>
 <div class="callout warn">
   <p>
-    The API reads <code>API_PORT</code> and never <code>PORT</code>. <code>PORT</code> belongs to the SvelteKit node adapter that serves
-    the web app, so setting it would move the web app, not the API.
+    The API reads <code>API_PORT</code> and never <code>PORT</code>. The web app calls the API and <code>/sync</code> on its own
+    origin, so it needs no address settings of its own.
   </p>
 </div>
 <p>
