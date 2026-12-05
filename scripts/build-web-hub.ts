@@ -20,11 +20,11 @@ if (!existsSync(join(hub, "products/leyra/package.json"))) {
   process.exit(1);
 }
 
-await $`pnpm --dir ${hub} install --frozen-lockfile`.nothrow().then(async (r) => {
-  if (r.exitCode !== 0) await $`pnpm --dir ${hub} install`;
-});
-await $`pnpm --dir ${hub} --filter @pulsar/leyra typecheck`;
-await $`pnpm --dir ${hub} --filter @pulsar/leyra build`;
+// Run pnpm inside the hub checkout: from here it would read this repo's packageManager (bun).
+const pnpm = (args: string[]) => $`pnpm ${args}`.cwd(hub);
+if ((await pnpm(["install", "--frozen-lockfile"]).nothrow()).exitCode !== 0) await pnpm(["install"]);
+await pnpm(["--filter", "@pulsar/leyra", "typecheck"]);
+await pnpm(["--filter", "@pulsar/leyra", "build"]);
 
 await rm(target, { recursive: true, force: true });
 await mkdir(target, { recursive: true });
