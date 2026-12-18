@@ -371,7 +371,7 @@ async fn apply(state: &AppState, plugin: &PluginRow, manifest: &PluginManifest, 
                     workspace_id: plugin.workspace_id.clone(),
                     parent_id: parent_id.clone().filter(|p| !p.is_empty()),
                     title: Some(if title.is_empty() { "Untitled".into() } else { title }),
-                    // TODO(merge): TS passes `userId: createdBy ?? undefined`; CreatePage needs a String.
+                    // `userId: createdBy ?? undefined`: pages::create stores an empty user_id as no creator.
                     user_id: plugin.created_by.clone().unwrap_or_default(),
                     // `markdownToBlocks(markdown.slice(0, 50_000))`: the pages area converts `markdown`.
                     markdown: markdown.as_deref().filter(|m| !m.is_empty()).map(|m| js::slice_utf16(m, 50_000)),

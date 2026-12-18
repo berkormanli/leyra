@@ -78,11 +78,13 @@ pub struct DatabaseRow {
     pub icon: Option<String>,
     pub version: i64,
     pub archived_at: Option<String>,
+    /// The Yjs snapshot JSON (`{state, seq, updatedAt}`) or null, returned like drizzle's full row.
+    pub snapshot: Value,
     pub updated_at: String,
     pub created_at: String,
 }
 
-pub const DATABASE_COLUMNS: &str = "id, workspace_id, name, icon, version, archived_at, updated_at, created_at";
+pub const DATABASE_COLUMNS: &str = "id, workspace_id, name, icon, version, archived_at, snapshot, updated_at, created_at";
 
 impl DatabaseRow {
     pub fn from_row(r: &rusqlite::Row) -> rusqlite::Result<DatabaseRow> {
@@ -93,6 +95,7 @@ impl DatabaseRow {
             icon: r.get("icon")?,
             version: r.get("version")?,
             archived_at: r.get("archived_at")?,
+            snapshot: db::json_col(r.get("snapshot")?),
             updated_at: r.get("updated_at")?,
             created_at: r.get("created_at")?,
         })
@@ -106,6 +109,7 @@ impl DatabaseRow {
             "icon": self.icon,
             "version": self.version,
             "archivedAt": self.archived_at,
+            "snapshot": self.snapshot,
             "updatedAt": self.updated_at,
             "createdAt": self.created_at,
         })

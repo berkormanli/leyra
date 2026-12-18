@@ -2,6 +2,7 @@
 //! re-indexed at most once per debounce window (`SEARCH_DEBOUNCE_MS`, default 2s) after its last
 //! change. Index failures are logged, never raised (`safeSearchCall`).
 
+use leyra_shared::database::{DbProperty, PropertyConfig, PropertyType, format_value, normalize_property_type};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -162,13 +163,15 @@ pub fn index_entry(c: &Connection, entry_id: &str) -> ApiResult<()> {
     };
     let database: Option<(String, String)> = optional(c.query_row("SELECT workspace_id, name FROM databases WHERE id = ?1", [&db_id], |r| Ok((r.get(0)?, r.get(1)?))))?;
     let Some((workspace_id, db_name)) = database else { return Ok(()) };
-    let mut props: HashMap<String, (String, String, Value)> = HashMap::new();
+    let mut props: HashMap<String, DbProperty> = HashMap::new();
     {
         let mut stmt = c.prepare("SELECT id, name, type, config FROM db_properties WHERE db_id = ?1")?;
         let rows = stmt.query_map([&db_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?)))?;
         for row in rows {
             let (id, name, kind, config) = row?;
-            props.insert(id, (name, normalize_property_type(&kind).unwrap_or("text").to_string(), db::json_col(config)));
+            let kind = normalize_property_type(&Value::String(kind)).unwrap_or(PropertyType::Text);
+            let config = PropertyConfig::from_value(&db::json_col(config));
+            props.insert(id.clone(), DbProperty { id, db_id: None, name, kind, config, position: None });
         }
     }
     let mut properties = Map::new();
@@ -177,8 +180,8 @@ pub fn index_entry(c: &Connection, entry_id: &str) -> ApiResult<()> {
         let rows = stmt.query_map([entry_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?;
         for row in rows {
             let (property_id, value) = row?;
-            if let Some((name, kind, config)) = props.get(&property_id) {
-                properties.insert(name.clone(), Value::String(format_value(Some((kind, config)), &db::json_col(value))));
+            if let Some(property) = props.get(&property_id) {
+                properties.insert(property.name.clone(), Value::String(format_value(Some(property), Some(&db::json_col(value)))));
             }
         }
     }
@@ -206,116 +209,4 @@ pub fn register_hooks(state: &AppState) {
         };
         schedule(state, job);
     });
-}
-
-// ---------------------------------------------------------------------------------------------
-// Minimal copy of packages/shared/src/database.ts (formatValue, normalizePropertyType).
-// TODO(merge): use leyra_shared::database::format_value / normalize_property_type.
-// ---------------------------------------------------------------------------------------------
-
-const PROPERTY_TYPES: [&str; 10] = ["text", "number", "select", "multi_select", "relation", "date", "checkbox", "url", "user", "file"];
-
-fn normalize_property_type(value: &str) -> Option<&'static str> {
-    let normalized = value.replacen('-', "_", 1);
-    PROPERTY_TYPES.iter().copied().find(|t| *t == normalized)
-}
-
-fn is_empty_value(v: &Value) -> bool {
-    match v {
-        Value::Null => true,
-        Value::String(s) => s.is_empty(),
-        Value::Array(a) => a.is_empty(),
-        _ => false,
-    }
-}
-
-/// JS `String(value)`.
-fn js_string(v: &Value) -> String {
-    match v {
-        Value::Null => "null".into(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => {
-            if n.is_i64() || n.is_u64() {
-                n.to_string()
-            } else {
-                let f = n.as_f64().unwrap_or(0.0);
-                if f.fract() == 0.0 && f.abs() < 1e21 { format!("{f:.0}") } else { f.to_string() }
-            }
-        }
-        Value::String(s) => s.clone(),
-        Value::Array(a) => js_join(a, ","),
-        Value::Object(_) => "[object Object]".into(),
-    }
-}
-
-/// JS `array.join(sep)` (null elements become "").
-fn js_join(a: &[Value], sep: &str) -> String {
-    a.iter().map(|v| if v.is_null() { String::new() } else { js_string(v) }).collect::<Vec<_>>().join(sep)
-}
-
-/// `formatValue(property, value)` with the property as (normalized type, config).
-fn format_value(property: Option<(&str, &Value)>, value: &Value) -> String {
-    if is_empty_value(value) {
-        return String::new();
-    }
-    let Some((kind, config)) = property else {
-        return match value {
-            Value::Array(a) => js_join(a, ", "),
-            v => js_string(v),
-        };
-    };
-    let option_name = |id: &Value| {
-        config
-            .get("options")
-            .and_then(Value::as_array)
-            .and_then(|opts| opts.iter().find(|o| o.get("id") == Some(id)))
-            .and_then(|o| o.get("name"))
-            .map(js_string)
-            .unwrap_or_else(|| js_string(id))
-    };
-    match kind {
-        "select" => option_name(value),
-        "multi_select" => match value {
-            Value::Array(a) => a.iter().map(&option_name).collect::<Vec<_>>().join(", "),
-            v => option_name(v),
-        },
-        "checkbox" => {
-            let truthy = match value {
-                Value::Bool(b) => *b,
-                Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
-                _ => true,
-            };
-            if truthy { "✓".into() } else { String::new() }
-        }
-        "relation" => match value {
-            Value::Array(a) => format!("{} linked", a.len()),
-            v => js_string(v),
-        },
-        _ => match value {
-            Value::Array(a) => js_join(a, ", "),
-            v => js_string(v),
-        },
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn formats_values_like_shared() {
-        let opts = json!({ "options": [{ "id": "a", "name": "Alpha" }, { "id": "b", "name": "Beta" }] });
-        assert_eq!(format_value(Some(("select", &opts)), &json!("a")), "Alpha");
-        assert_eq!(format_value(Some(("select", &opts)), &json!("zz")), "zz");
-        assert_eq!(format_value(Some(("multi_select", &opts)), &json!(["a", "b"])), "Alpha, Beta");
-        assert_eq!(format_value(Some(("checkbox", &json!({}))), &json!(true)), "✓");
-        assert_eq!(format_value(Some(("checkbox", &json!({}))), &json!(false)), "");
-        assert_eq!(format_value(Some(("relation", &json!({}))), &json!(["x", "y"])), "2 linked");
-        assert_eq!(format_value(Some(("number", &json!({}))), &json!(3.0)), "3");
-        assert_eq!(format_value(Some(("number", &json!({}))), &json!(2.5)), "2.5");
-        assert_eq!(format_value(Some(("text", &json!({}))), &json!("")), "");
-        assert_eq!(format_value(None, &json!(["a", null, 1])), "a, , 1");
-        assert_eq!(normalize_property_type("multi-select"), Some("multi_select"));
-        assert_eq!(normalize_property_type("weird"), None);
-    }
 }

@@ -108,10 +108,12 @@ impl Running {
         format!("http://{}", self.addr)
     }
 
-    pub fn stop(&mut self) {
+    /// Stops accepting connections and snapshots open documents.
+    pub async fn stop(&mut self) {
         if let Some(tx) = self.shutdown.take() {
             let _ = tx.send(());
         }
+        self.state.sync.flush(&self.state).await;
     }
 }
 
@@ -159,6 +161,8 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         let _ = t.await;
     }
     logger::info("shutting down", json!({}));
+    // Snapshot open documents (main.ts: syncServer.flush() on SIGTERM/SIGINT).
+    state.sync.flush(&state).await;
     Ok(())
 }
 

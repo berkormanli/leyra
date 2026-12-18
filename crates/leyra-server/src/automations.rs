@@ -338,7 +338,7 @@ async fn run_action(
                     workspace_id: automation.workspace_id.clone(),
                     parent_id,
                     title: Some(if title.is_empty() { "Untitled".into() } else { title }),
-                    // TODO(merge): TS passes `userId: createdBy ?? undefined`; CreatePage needs a String.
+                    // `userId: createdBy ?? undefined`: pages::create stores an empty user_id as no creator.
                     user_id: automation.created_by.clone().unwrap_or_default(),
                     blocks: Some(vec![json!({ "id": db::new_id(), "type": "paragraph", "props": { "text": text }, "children": [] })]),
                     ..Default::default()
