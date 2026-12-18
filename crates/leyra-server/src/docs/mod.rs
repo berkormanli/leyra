@@ -1,3 +1,3 @@
-//! Yjs document persistence (port of modules/docs). PLACEHOLDER: to be ported (owner: pages/sync area).
+//! Yjs document persistence (port of modules/docs): delta store, snapshots, versions.
 
 pub mod store;
