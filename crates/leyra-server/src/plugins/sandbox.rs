@@ -212,7 +212,9 @@ mod tests {
         let outcome = run_in_sandbox(&wasm, &json!({ "event": "manual", "n": 1 }), 1000);
         assert_eq!(outcome.status, "success", "{:?}", outcome.error);
         assert_eq!(outcome.logs, ["hello", r#"{"event":"manual","n":1}"#]);
-        assert_eq!(outcome.emitted, [r#"{"title":"t","type":"create_page"}"#]);
+        // Compare parsed: key order depends on whether serde_json's preserve_order is unified in.
+        let emitted: Vec<serde_json::Value> = outcome.emitted.iter().map(|e| serde_json::from_str(e).unwrap()).collect();
+        assert_eq!(emitted, [json!({ "type": "create_page", "title": "t" })]);
         assert!(validate(&wasm));
     }
 

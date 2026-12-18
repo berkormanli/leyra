@@ -278,11 +278,12 @@ mod tests {
     fn validates() {
         let ok = validate_block(&json!({ "id": "a", "type": "heading", "props": { "text": "x", "level": 2 } }));
         assert!(ok.ok, "{:?}", ok.errors);
-        // (props are checked in the input object's key order: alphabetical with serde_json's map)
+        // Props are checked in the input object's key order, as in JS (serde_json preserve_order);
+        // expected output taken from packages/shared validateBlock run under bun.
         let bad = validate_block(&json!({ "id": "", "type": "heading", "props": { "text": 1, "level": 9, "evil": true } }));
         assert_eq!(
             bad.errors,
-            vec!["id must be a non-empty string", "unexpected prop \"evil\" for heading", "prop \"text\" must be string", "heading level must be 1-3"]
+            vec!["id must be a non-empty string", "prop \"text\" must be string", "unexpected prop \"evil\" for heading", "heading level must be 1-3"]
         );
         assert_eq!(validate_block(&json!({ "id": "a", "type": "bogus" })).errors, vec!["unknown block type: bogus"]);
         assert_eq!(validate_block(&json!(3)).errors, vec!["block must be an object"]);

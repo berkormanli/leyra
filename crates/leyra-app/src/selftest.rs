@@ -56,6 +56,16 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
                 last.0
             }};
         }
+        // Waits (up to 10 s, no check recorded) for a dialog to be open: a fixed pause lost
+        // the race on a loaded machine, and the next step then typed into nothing.
+        macro_rules! wait_dialog {
+            () => {{
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !this.update(cx, |app: &mut LeyraApp, _| app.dialog.is_some()).unwrap_or(true) && Instant::now() < deadline {
+                    exec.timer(Duration::from_millis(50)).await;
+                }
+            }};
+        }
         macro_rules! shot {
             ($name:expr) => {{
                 let _ = std::fs::write(format!("{out}.shot"), $name);
@@ -346,7 +356,7 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
                 ws.update(cx, |ws, cx| ws.create_database(cx));
             }
         });
-        exec.timer(Duration::from_millis(200)).await;
+        wait_dialog!();
         act!(|app: &mut LeyraApp, window, cx| {
             if let Some(input) = app.dialog.as_ref().and_then(|d| d.input.clone()) {
                 ui::set_value(&input, "Selftest tasks", window, cx);
@@ -614,7 +624,7 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
             let id = prop_id(s, "Points");
             s.rename_property(&id, cx);
         }));
-        exec.timer(Duration::from_millis(200)).await;
+        wait_dialog!();
         act!(|app: &mut LeyraApp, window, cx| {
             if let Some(input) = app.dialog.as_ref().and_then(|d| d.input.clone()) {
                 ui::set_value(&input, "Estimate", window, cx);
@@ -634,7 +644,7 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
             let id = prop_id(s, "Link");
             s.change_property_type(&id, "text", cx);
         }));
-        exec.timer(Duration::from_millis(200)).await;
+        wait_dialog!();
         act!(|app: &mut LeyraApp, window, cx| app.close_dialog(true, window, cx));
         expect!("change a property's type (values cleared)", 10, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
             let link = s.properties().iter().find(|p| p.name == "Link");
@@ -645,7 +655,7 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
             let id = prop_id(s, "Link");
             s.delete_property(&id, cx);
         }));
-        exec.timer(Duration::from_millis(200)).await;
+        wait_dialog!();
         act!(|app: &mut LeyraApp, window, cx| app.close_dialog(true, window, cx));
         expect!("delete a property", 10, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| (!s.properties().iter().any(|p| p.name == "Link"), format!("{} properties", s.properties().len()))));
 
