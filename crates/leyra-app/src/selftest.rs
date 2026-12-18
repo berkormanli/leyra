@@ -1262,6 +1262,21 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
         let leave_playing = std::env::var("LEYRA_SELFTEST_EMBED").unwrap_or_default();
         if player::supported() && leave_playing != "skip" {
             player::set_test_page(leave_playing != "real");
+            // The previous steps reconnected the app: open the page again and wait for its editor.
+            act!(|app: &mut LeyraApp, window, cx| {
+                let id = workspace_id(app, cx);
+                let page = match &app.screen {
+                    Screen::Workspace(ws) => ws.read(cx).pages().first().map(|p| p.id.clone()),
+                    _ => None,
+                };
+                if let Some(page) = page {
+                    app.navigate(crate::app::Route::Workspace { id, view: WsView::Page(page) }, window, cx);
+                }
+            });
+            expect!("the page opens again for the video embeds (editor synced)", 30, |app: &mut LeyraApp, _, cx| {
+                let n = editor_of(app, cx).filter(|e| e.read(cx).synced()).map(|e| e.read(cx).blocks.len());
+                (n.is_some_and(|n| n > 0), format!("{n:?} blocks"))
+            });
             with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
                 let mut next = e.blocks.clone();
                 next.push(create_block(BlockType::Embed, props(&[("url", json!("https://www.youtube.com/watch?v=aqz-KE-bpKQ"))])));
