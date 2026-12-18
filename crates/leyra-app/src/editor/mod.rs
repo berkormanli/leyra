@@ -14,6 +14,7 @@ mod clipboard;
 pub mod commands;
 pub mod database_view;
 mod embed;
+pub(crate) mod html;
 pub mod inline;
 pub mod ops;
 
@@ -21,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{Copy as CopyAction, Cut as CutAction, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -729,15 +730,21 @@ impl Editor {
 
     // ---- clipboard -------------------------------------------------------------------------------
 
-    /// `handlePaste` (runs inside the input's paste: only decides; the edit is deferred).
+    /// `handlePaste` (runs inside the input's paste: only decides; the edit is deferred). The
+    /// clipboard's HTML, when it has some, wins over its plain text, as in the browser.
     fn handle_paste(&mut self, item: &ClipboardItem, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let html = crate::os_clipboard::read_html();
+        self.paste_with(item, html.as_deref(), window, cx)
+    }
+
+    fn paste_with(&mut self, item: &ClipboardItem, html: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(plain) = item.text() else { return false };
         let Some(id) = self.active.clone() else { return false };
         if self.locked() {
             return false;
         }
         let (start, end) = self.selection;
-        match clipboard::paste(&self.blocks, &id, &plain, start, end) {
+        match clipboard::paste(&self.blocks, &id, &plain, html, start, end) {
             clipboard::Paste::Default => false,
             clipboard::Paste::Inline(text) => {
                 cx.spawn_in(window, async move |this, cx| {
@@ -762,9 +769,27 @@ impl Editor {
     /// Pastes plain text into the focused block (what Ctrl+V does with that clipboard text).
     pub fn paste_text(&mut self, plain: &str, window: &mut Window, cx: &mut Context<Self>) {
         let item = ClipboardItem::new_string(plain.to_string());
-        if !self.handle_paste(&item, window, cx) {
+        if !self.paste_with(&item, None, window, cx) {
             self.replace_selection(plain, window, cx);
         }
+    }
+
+    /// Copy/Cut in the focused block: the input puts the selected raw text on the clipboard; then
+    /// (deferred, after it) the same text goes back with an HTML flavour, the marks rendered
+    /// (`renderInline`), like a browser copying from the web's rendered block. Code blocks stay
+    /// plain text.
+    fn copy_html(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_block().is_none_or(|b| b.block_type == BlockType::Code) {
+            return;
+        }
+        let state = self.input.read(cx);
+        let value = state.value();
+        let range = state.selected_range();
+        let Some(text) = value.get(range).filter(|t| !t.is_empty()).map(str::to_string) else { return };
+        let html = html::render_inline(&text);
+        window.defer(cx, move |_, _| {
+            crate::os_clipboard::write_text_and_html(&text, &html);
+        });
     }
 
     // ---- block chrome ----------------------------------------------------------------------------
@@ -915,6 +940,8 @@ impl Editor {
             div()
                 .mx(px(-10.))
                 .my(px(-8.))
+                .capture_action(cx.listener(|this, _: &CopyAction, window, cx| this.copy_html(window, cx)))
+                .capture_action(cx.listener(|this, _: &CutAction, window, cx| this.copy_html(window, cx)))
                 .child(
                     Textarea::new(&self.input)
                         .appearance(false)

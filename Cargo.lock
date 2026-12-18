@@ -4001,6 +4001,7 @@ dependencies = [
  "gpui-kit",
  "leyra-server",
  "leyra-shared",
+ "regex",
  "serde",
  "serde_json",
  "tokio",
@@ -4009,6 +4010,7 @@ dependencies = [
  "ureq",
  "uuid",
  "webpki-roots 1.0.12",
+ "windows 0.62.2",
  "yrs",
 ]
 

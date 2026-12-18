@@ -966,6 +966,69 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
             let want = vec![(BlockType::Heading, "Pasted".to_string()), (BlockType::BulletedList, "one".into()), (BlockType::BulletedList, "two".into()), (BlockType::Divider, String::new())];
             (tail == want, describe(&e.blocks))
         }));
+        // HTML paste: what a browser, Word or Google Docs put on the clipboard (CF_HTML next to
+        // the plain text), pasted with the real Ctrl+V; then Ctrl+C on a block with marks puts
+        // CF_HTML back, which pastes as the same text. The user's clipboard is saved first and put
+        // back after (unless they copied something meanwhile).
+        #[cfg(windows)]
+        {
+            use crate::os_clipboard;
+            let mut saved = os_clipboard::save();
+            let html = "<h2>From the web</h2><p>Some <b>bold</b> and <a href=\"https://leyra.dev/docs\">a link</a></p>\
+                <ul><li><input type=\"checkbox\" checked> done</li></ul><blockquote>quoted</blockquote>\
+                <pre><code>let x = 1;\nlet y = 2;</code></pre><hr><ol><li>first</li></ol>";
+            let wrote = os_clipboard::write_text_and_html("From the web\nSome bold and a link\ndone\nquoted\nlet x = 1;\nlet y = 2;\nfirst", html);
+            saved.mark_ours();
+            with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
+                let id = e.blocks.last().map(|b| b.id.clone());
+                e.add_below(id, window, cx);
+            });
+            key!("ctrl-v");
+            let para = "Some **bold** and [a link](https://leyra.dev/docs)";
+            expect!("pasting HTML (CF_HTML) makes blocks: heading, marks and link, todo, quote, code, divider, list", 5, move |app: &mut LeyraApp, _, cx| editor_check(app, cx, |e| {
+                let tail: Vec<(BlockType, String)> = e.blocks.iter().rev().take(7).rev().map(|b| (b.block_type, b.text().to_string())).collect();
+                let want = vec![
+                    (BlockType::Heading, "From the web".to_string()),
+                    (BlockType::Paragraph, para.into()),
+                    (BlockType::Todo, "done".into()),
+                    (BlockType::Quote, "quoted".into()),
+                    (BlockType::Code, "let x = 1;\nlet y = 2;".into()),
+                    (BlockType::Divider, String::new()),
+                    (BlockType::NumberedList, "first".into()),
+                ];
+                let todo_done = e.blocks.iter().rev().nth(4).is_some_and(|b| b.props.get("done") == Some(&json!(true)));
+                (wrote && tail == want && todo_done, describe(&e.blocks))
+            }));
+            with_editor!(move |e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
+                if let Some(id) = e.blocks.iter().find(|b| b.text() == para).map(|b| b.id.clone()) {
+                    e.focus_block(&id, At::Range(0, para.len()), window, cx);
+                }
+            });
+            key!("ctrl-c");
+            exec.timer(Duration::from_millis(100)).await;
+            // The copy was ours too: only a later change is someone else's.
+            saved.mark_ours();
+            let copied = (os_clipboard::read_html().unwrap_or_default(), this.update(cx, |_, cx| cx.read_from_clipboard().and_then(|c| c.text())).ok().flatten().unwrap_or_default());
+            let ok = copied.0.contains("<!--StartFragment-->Some <strong>bold</strong> and <a href=\"https://leyra.dev/docs\"") && copied.1 == para;
+            println!("{} Ctrl+C puts the raw text and CF_HTML with the marks rendered on the clipboard ({:?})", if ok { "PASS" } else { "FAIL" }, copied.1);
+            checks.push(json!({ "check": "Ctrl+C puts the raw text and CF_HTML with the marks rendered on the clipboard", "ok": ok, "detail": copied.0 }));
+            with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
+                let id = e.blocks.last().map(|b| b.id.clone());
+                e.add_below(id, window, cx);
+            });
+            key!("ctrl-v");
+            expect!("…and that HTML pastes back as the same text, inline", 5, move |app: &mut LeyraApp, _, cx| editor_check(app, cx, |e| {
+                let last = e.blocks.last();
+                (last.is_some_and(|b| b.block_type == BlockType::Paragraph && b.text() == para), describe(&e.blocks))
+            }));
+            let before = saved.text().map(<[u8]>::to_vec);
+            let restored = os_clipboard::restore(saved);
+            let after = os_clipboard::save();
+            let same = !restored || after.text().map(<[u8]>::to_vec) == before;
+            let detail = if restored { format!("{} bytes of text put back", before.map(|b| b.len()).unwrap_or(0)) } else { "the clipboard changed meanwhile: left as it is".into() };
+            println!("{} the user's clipboard is put back ({detail})", if same { "PASS" } else { "FAIL" });
+            checks.push(json!({ "check": "the user's clipboard is put back", "ok": same, "detail": detail }));
+        }
         // A database block in the page shows the real database surface, inline.
         with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
             let db = api::databases(&ui::client(cx), &e.workspace_id).ok().and_then(|d| d.first().map(|d| d.id.clone())).unwrap_or_default();
@@ -1067,6 +1130,128 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
             drop(peer);
         } else {
             checks.push(json!({ "check": "a second client joins the room", "ok": false, "detail": "no editor" }));
+        }
+
+        // 12. Offline and back. The embedded server stops under the open page: the page goes
+        // offline, a session refresh (its timer firing) keeps the session in offline mode, and an
+        // edit lands in the offline copy. The server comes back on the same port: the app gets
+        // online by itself (session refreshed, rooms reconnected) and the edit reaches the server.
+        let ids = this.update(cx, |app, cx| editor_of(app, cx).map(|e| (e.read(cx).page_id.clone(), ui::client(cx).base_url().to_string()))).ok().flatten();
+        if let Some((page_id, base)) = ids {
+            let offline_file = this.update(cx, |_, cx| crate::sync::offline_path(&leyra_shared::protocol::page_doc_id(&page_id), cx)).ok().flatten();
+            exec.spawn(async { crate::connection::stop_local() }).await;
+            expect!("with the server stopped, the page shows Offline (sync status Offline)", 20, |app: &mut LeyraApp, _, cx| {
+                let Some(p) = page_of(app, cx) else { return (false, "no page".into()) };
+                let p = p.read(cx);
+                let collab = p.editor.as_ref().map(|e| e.read(cx).collab.status);
+                (p.status == SyncStatus::Offline && collab == Some(crate::sync::ConnectionStatus::Offline), format!("page {:?}, sync {collab:?}", p.status))
+            });
+            act!(|app: &mut LeyraApp, window, cx| app.restore_session(true, window, cx));
+            expect!("a session refresh while the server is down keeps the session, offline", 15, |app: &mut LeyraApp, _, cx| {
+                let on_page = page_of(app, cx).is_some();
+                (app.session.offline && app.session.status == Status::Authenticated && on_page, format!("offline {}, status {:?}, on page {on_page}", app.session.offline, app.session.status))
+            });
+            with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
+                let id = e.blocks.last().map(|b| b.id.clone());
+                e.add_below(id, window, cx);
+            });
+            typing!("Written while offline");
+            let file = offline_file.as_ref();
+            expect!("the offline edit is kept in the offline copy", 5, move |app: &mut LeyraApp, _, cx| {
+                let shown = editor_check(app, cx, |e| (e.blocks.iter().any(|b| b.text() == "Written while offline"), String::new())).0;
+                let stored = file.map(|f| Collab::new(None, Some(f.clone())).blocks()).unwrap_or_default();
+                let kept = stored.iter().any(|b| b.text() == "Written while offline");
+                (shown && kept, format!("{} blocks in {}", stored.len(), file.map(|f| f.display().to_string()).unwrap_or_default()))
+            });
+            let restarted = exec.spawn(async { crate::connection::restart_local() }).await;
+            let detail = match &restarted {
+                Ok(url) => format!("{url} (was {base})"),
+                Err(e) => e.to_string(),
+            };
+            let same = restarted.as_ref().is_ok_and(|u| *u == base);
+            println!("{} the server restarts on the same address ({detail})", if same { "PASS" } else { "FAIL" });
+            checks.push(json!({ "check": "the server restarts on the same address", "ok": same, "detail": detail }));
+            expect!("the app gets back online by itself (session refreshed)", 45, |app: &mut LeyraApp, _, cx| {
+                (!app.session.offline && app.session.status == Status::Authenticated && ui::client(cx).has_access_token(), format!("offline {}, status {:?}", app.session.offline, app.session.status))
+            });
+            expect!("the page room reconnects (Live) and the sidebar room too", 30, |app: &mut LeyraApp, _, cx| {
+                let Some(p) = page_of(app, cx) else { return (false, "no page".into()) };
+                let room = match &app.screen {
+                    Screen::Workspace(ws) => ws.read(cx).room_status(),
+                    _ => None,
+                };
+                let p = p.read(cx);
+                (p.status == SyncStatus::Online && room == Some(crate::sync::ConnectionStatus::Online), format!("page {:?}, workspace room {room:?}", p.status))
+            });
+            let server_has = {
+                let deadline = Instant::now() + Duration::from_secs(20);
+                let (base, page_id) = (base.clone(), page_id.clone());
+                exec.spawn(async move {
+                    let c = api::Client::new(&base, None);
+                    let tokens = api::login(&c, EMAIL, PASSWORD).map_err(|e| e.message)?;
+                    c.apply_tokens(&tokens);
+                    loop {
+                        let blocks = api::page_blocks(&c, &page_id).map_err(|e| e.message)?;
+                        let texts: Vec<String> = blocks.iter().filter_map(|b| b["props"]["text"].as_str().map(str::to_string)).collect();
+                        if texts.iter().any(|t| t == "Written while offline") || Instant::now() > deadline {
+                            return Ok::<_, String>(texts);
+                        }
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                })
+                .await
+            };
+            let ok = server_has.as_ref().is_ok_and(|t| t.iter().any(|t| t == "Written while offline"));
+            println!("{} the offline edit reaches the server (REST /pages/:id/blocks)", if ok { "PASS" } else { "FAIL" });
+            checks.push(json!({ "check": "the offline edit reaches the server (REST /pages/:id/blocks)", "ok": ok, "detail": format!("{server_has:?}") }));
+
+            // 13. Started while the server is unreachable: the same server as a remote URL (its
+            // saved session and offline copy in place), with the server down. The app signs in
+            // from the saved session, offline, and opens the workspace from the offline copy;
+            // once the server is up it gets online and reloads by itself.
+            exec.spawn(async { crate::connection::stop_local() }).await;
+            let remote = crate::connection::Mode::Remote { url: base.clone() };
+            let copied = this
+                .update(cx, |app, _| {
+                    let paths = app.paths.clone();
+                    let local = crate::connection::Mode::Local;
+                    std::fs::create_dir_all(paths.session_file(&remote).parent()?).ok()?;
+                    std::fs::copy(paths.session_file(&local), paths.session_file(&remote)).ok()?;
+                    std::fs::copy(paths.cache_file(&local), paths.cache_file(&remote)).ok()?;
+                    let (from, to) = (paths.cache_file(&local).with_extension("docs"), paths.cache_file(&remote).with_extension("docs"));
+                    std::fs::create_dir_all(&to).ok()?;
+                    for f in std::fs::read_dir(&from).ok()?.flatten() {
+                        std::fs::copy(f.path(), to.join(f.file_name())).ok()?;
+                    }
+                    Some(())
+                })
+                .ok()
+                .flatten()
+                .is_some();
+            let r = remote.clone();
+            act!(move |app: &mut LeyraApp, window, cx| {
+                // What a start with this saved connection does: no session yet, then connect.
+                app.change_server(window, cx);
+                app.connect(r.clone(), window, cx);
+            });
+            expect!("started while the server is down: signed in from the saved session, offline, workspace from the offline copy", 30, move |app: &mut LeyraApp, _, cx| {
+                let (ws_offline, pages) = match &app.screen {
+                    Screen::Workspace(ws) => (ws.read(cx).offline, ws.read(cx).pages().len()),
+                    _ => (false, 0),
+                };
+                (copied && app.session.offline && app.session.status == Status::Authenticated && ws_offline && pages > 0, format!("copied {copied}, session offline {}, workspace offline {ws_offline}, {pages} pages, server {}", app.session.offline, app.server_label()))
+            });
+            shot!("offline-start");
+            let restarted = exec.spawn(async { crate::connection::restart_local() }).await.is_ok();
+            expect!("…and online by itself once the server is up (session refreshed, workspace reloaded)", 60, move |app: &mut LeyraApp, _, cx| {
+                let (ws_offline, room) = match &app.screen {
+                    Screen::Workspace(ws) => (ws.read(cx).offline, ws.read(cx).room_status()),
+                    _ => (true, None),
+                };
+                (restarted && !app.session.offline && !ws_offline && room == Some(crate::sync::ConnectionStatus::Online), format!("session offline {}, workspace offline {ws_offline}, room {room:?}", app.session.offline))
+            });
+        } else {
+            checks.push(json!({ "check": "offline and back", "ok": false, "detail": "no editor" }));
         }
 
         let passed = checks.iter().filter(|c| c["ok"] == true).count();

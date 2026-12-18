@@ -21,6 +21,7 @@ mod app;
 mod connection;
 mod database;
 mod editor;
+mod os_clipboard;
 mod screens;
 mod selftest;
 mod store;

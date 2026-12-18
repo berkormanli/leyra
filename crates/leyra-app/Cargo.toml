@@ -29,3 +29,9 @@ tokio-tungstenite = { version = "0.29", default-features = false, features = ["h
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 webpki-roots = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+regex.workspace = true
+
+# The clipboard's HTML flavour (CF_HTML), which GPUI doesn't expose: the same `windows` crate (and
+# features) GPUI's Windows platform already builds.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole"] }

@@ -28,7 +28,14 @@ impl HomeView {
                 _ => {}
             }),
         ];
-        ui::spawn_api(cx, |c| api::workspaces(c).unwrap_or_default(), move |this: &mut Self, list, cx| {
+        // Unlike a browser, which reopens the URL it was on, the desktop always starts here: an
+        // offline start lists the workspaces from the offline copy (and opens the last one).
+        let cache = ui::with_cache(cx);
+        let load = move |c: &crate::api::Client| match cache {
+            Some(cache) => cache.with_offline("workspaces", || api::workspaces(c)).map(|(list, _)| list).unwrap_or_default(),
+            None => api::workspaces(c).unwrap_or_default(),
+        };
+        ui::spawn_api(cx, load, move |this: &mut Self, list, cx| {
             this.workspaces = list;
             this.loading = false;
             let target = this.workspaces.iter().find(|w| Some(&w.id) == last.as_ref()).or(if this.workspaces.len() == 1 { this.workspaces.first() } else { None });
