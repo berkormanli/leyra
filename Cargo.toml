@@ -1,0 +1,33 @@
+# Rust rebuild of Leyra (see crates/README.md). The Bun/TS version in apps/ and packages/ stays the
+# reference until the Rust version reaches parity.
+[workspace]
+resolver = "2"
+members = ["crates/leyra-shared", "crates/leyra-server"]
+exclude = ["spike"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "MIT"
+
+[workspace.dependencies]
+leyra-shared = { path = "crates/leyra-shared" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+base64 = "0.22"
+regex = "1"
+yrs = "0.28"
+anyhow = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# Password hashing is far too slow unoptimized; keep debug builds usable.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3

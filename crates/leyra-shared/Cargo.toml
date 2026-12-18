@@ -1,0 +1,15 @@
+[package]
+name = "leyra-shared"
+description = "Leyra's shared domain model (port of packages/shared): blocks, databases, markdown, sync protocol, roles, templates, automations, plugins, Yjs page documents."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+base64.workspace = true
+regex.workspace = true
+yrs.workspace = true

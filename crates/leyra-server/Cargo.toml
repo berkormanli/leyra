@@ -1,0 +1,35 @@
+[package]
+name = "leyra-server"
+description = "Leyra's server (port of apps/backend): REST API under /api/v1, sync WebSocket at /sync, SQLite storage."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "leyra-server"
+path = "src/main.rs"
+
+[dependencies]
+leyra-shared.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+base64.workspace = true
+regex.workspace = true
+yrs.workspace = true
+anyhow.workspace = true
+axum = { version = "0.8", features = ["ws", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "fs", "io-util"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+rusqlite = { version = "0.44", features = ["bundled", "serde_json"] }
+argon2 = "0.5"
+rand = "0.8"
+sha2 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+percent-encoding = "2"
+wasmi = "0.40"
