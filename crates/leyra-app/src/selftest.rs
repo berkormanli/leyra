@@ -16,7 +16,7 @@ use leyra_shared::database::TITLE_KEY;
 use crate::api;
 use crate::app::{LeyraApp, Screen, Status, WsView};
 use crate::database::{DatabaseSurface, Place, SurfaceOptions};
-use crate::editor::{At, Editor};
+use crate::editor::{At, Editor, player};
 use crate::screens::presence::SyncStatus;
 use crate::sync::collab::{Collab, Presence};
 use leyra_shared::blocks::{BlockNode, BlockType, create_block, props};
@@ -1254,6 +1254,119 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
             checks.push(json!({ "check": "offline and back", "ok": false, "detail": "no editor" }));
         }
 
+        // 14. Inline video (Embed.svelte's iframe): a poster and no webview until play; play makes
+        // exactly one webview over the block; starting another embed replaces it; scrolling it out
+        // or leaving the page destroys it. The iframe loads a page the app serves (offline) instead
+        // of the provider. For memory measurements, LEYRA_SELFTEST_EMBED=play (that page) or =real
+        // (the provider) leaves a video playing at the end; =skip never plays one.
+        let leave_playing = std::env::var("LEYRA_SELFTEST_EMBED").unwrap_or_default();
+        if player::supported() && leave_playing != "skip" {
+            player::set_test_page(leave_playing != "real");
+            with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
+                let mut next = e.blocks.clone();
+                next.push(create_block(BlockType::Embed, props(&[("url", json!("https://www.youtube.com/watch?v=aqz-KE-bpKQ"))])));
+                next.push(create_block(BlockType::Embed, props(&[("url", json!("https://vimeo.com/76979871"))])));
+                for i in 1..=24 {
+                    next.push(create_block(BlockType::Paragraph, props(&[("text", json!(format!("Filler line {i}, so the embeds can scroll out of view.")))])));
+                }
+                e.apply(next, window, cx);
+                window.blur(cx);
+            });
+            let (first, second) = this
+                .update(cx, |app, cx| {
+                    let embeds: Vec<String> = editor_of(app, cx).map(|e| e.read(cx).blocks.iter().filter(|b| b.block_type == BlockType::Embed).map(|b| b.id.clone()).collect()).unwrap_or_default();
+                    let n = embeds.len();
+                    (embeds.get(n.wrapping_sub(2)).cloned().unwrap_or_default(), embeds.last().cloned().unwrap_or_default())
+                })
+                .unwrap_or_default();
+            let (a, b) = (first.clone(), second.clone());
+            act!(|app: &mut LeyraApp, _, cx| scroll_to_block(app, &a, cx));
+            let a = first.clone();
+            expect!("an embed shows its poster, with no webview until play", 10, |_: &mut LeyraApp, _, _| {
+                let at = player::box_bounds(&a);
+                (at.is_some() && player::alive() == 0 && player::debug_state().is_none(), format!("poster at {at:?}, {} webviews", player::alive()))
+            });
+            shot!("embed-poster");
+            let foreground = player::foreground_window();
+            let a = first.clone();
+            with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| e.play_embed(&a, window, cx));
+            let a = first.clone();
+            expect!("play creates exactly one webview, placed over the block", 30, |_: &mut LeyraApp, window: &mut Window, _| player_over(&a, window.scale_factor()));
+            expect!("starting the player leaves the foreground window alone", 1, |_: &mut LeyraApp, _, _| {
+                (player::foreground_window() == foreground, format!("foreground {:#x} → {:#x}", foreground, player::foreground_window()))
+            });
+            shot!("embed-playing");
+            // The second embed is right below the first, still (at least partly) in view.
+            let b2 = b.clone();
+            with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| e.play_embed(&b2, window, cx));
+            let b2 = b.clone();
+            expect!("starting a second embed replaces the first (still one webview)", 30, |_: &mut LeyraApp, window: &mut Window, _| player_over(&b2, window.scale_factor()));
+            // Overlays are drawn by the app, under the native view: it is cut out where they are.
+            act!(|_: &mut LeyraApp, _, cx| ui::toast::info(cx, "A toast over the video"));
+            expect!("a toast over the playing video is cut out of it", 5, |_: &mut LeyraApp, _, _| {
+                let clip = player::debug_state().and_then(|s| s.placement).filter(|p| p.visible).and_then(|p| p.clip);
+                (clip.as_ref().is_some_and(|(_, holes)| !holes.is_empty()), format!("{clip:?}"))
+            });
+            shot!("embed-overlay");
+            act!(|app: &mut LeyraApp, window, cx| {
+                if let Screen::Workspace(ws) = &app.screen {
+                    ws.update(cx, |ws, cx| ws.open_search(window, cx));
+                }
+            });
+            expect!("a modal over everything hides the video", 5, |_: &mut LeyraApp, _, _| {
+                let state = player::debug_state();
+                (state.as_ref().is_some_and(|s| s.placement.as_ref().is_some_and(|p| !p.visible)) && player::alive() == 1, format!("{:?}", state.and_then(|s| s.placement)))
+            });
+            act!(|app: &mut LeyraApp, _, cx| {
+                if let Screen::Workspace(ws) = &app.screen {
+                    ws.update(cx, |ws, cx| ws.close_search(cx));
+                }
+            });
+            expect!("closing the modal shows it again", 5, |_: &mut LeyraApp, _, _| {
+                let placement = player::debug_state().and_then(|s| s.placement);
+                (placement.as_ref().is_some_and(|p| p.visible), format!("{placement:?}"))
+            });
+            act!(|app: &mut LeyraApp, _, cx| {
+                if let Some(page) = page_of(app, cx) {
+                    page.update(cx, |p, cx| {
+                        p.scroll.set_offset(point(px(0.), -p.scroll.max_offset().y));
+                        cx.notify();
+                    });
+                }
+            });
+            expect!("scrolling the playing block out of view destroys its webview", 10, |_: &mut LeyraApp, _, _| {
+                (player::debug_state().is_none() && player::alive() == 0, format!("{} webviews", player::alive()))
+            });
+            // Play again, then leave the page: the webview goes with it.
+            let a = first.clone();
+            act!(|app: &mut LeyraApp, _, cx| scroll_to_block(app, &a, cx));
+            let a = first.clone();
+            with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| e.play_embed(&a, window, cx));
+            let a = first.clone();
+            expect!("playing again creates one webview", 30, |_: &mut LeyraApp, window: &mut Window, _| player_over(&a, window.scale_factor()));
+            let back = this.update(cx, |app, cx| page_of(app, cx).map(|p| p.read(cx).page_id.clone())).ok().flatten().unwrap_or_default();
+            act!(|app: &mut LeyraApp, window, cx| {
+                let id = workspace_id(app, cx);
+                app.navigate(crate::app::Route::Workspace { id, view: WsView::Home }, window, cx);
+            });
+            expect!("leaving the page destroys the webview", 10, |_: &mut LeyraApp, _, _| {
+                (player::debug_state().is_none() && player::alive() == 0, format!("{} webviews", player::alive()))
+            });
+            act!(|app: &mut LeyraApp, window, cx| {
+                let id = workspace_id(app, cx);
+                app.navigate(crate::app::Route::Workspace { id, view: WsView::Page(back.clone()) }, window, cx);
+            });
+            expect!("back on the page, the embeds show posters again", 20, |_: &mut LeyraApp, _, _| {
+                (player::box_bounds(&first).is_some() && player::box_bounds(&second).is_some() && player::alive() == 0, format!("{} webviews", player::alive()))
+            });
+            if leave_playing == "play" || leave_playing == "real" {
+                let a = first.clone();
+                act!(|app: &mut LeyraApp, _, cx| scroll_to_block(app, &a, cx));
+                let a = first.clone();
+                with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| e.play_embed(&a, window, cx));
+            }
+        }
+
         let passed = checks.iter().filter(|c| c["ok"] == true).count();
         let report = json!({ "passed": passed, "failed": checks.len() - passed, "seconds": started.elapsed().as_secs_f32(), "checks": checks });
         let _ = std::fs::write(&out, serde_json::to_string_pretty(&report).unwrap_or_default());
@@ -1264,6 +1377,31 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
         }
     })
     .detach();
+}
+
+/// Scrolls the page so `block_id`'s player box is near the top of the view.
+fn scroll_to_block(app: &LeyraApp, block_id: &str, cx: &mut App) {
+    let (Some(page), Some(at)) = (page_of(app, cx), player::box_bounds(block_id)) else { return };
+    page.update(cx, |p, cx| {
+        let view = p.scroll.bounds();
+        let offset = p.scroll.offset();
+        let y = (offset.y - (at.top() - view.top() - px(40.))).clamp(-p.scroll.max_offset().y, px(0.));
+        p.scroll.set_offset(point(offset.x, y));
+        cx.notify();
+    });
+}
+
+/// The player plays `block_id` in exactly one webview whose bounds are the block's player box.
+fn player_over(block_id: &str, scale: f32) -> (bool, String) {
+    let (Some(state), Some(at)) = (player::debug_state(), player::box_bounds(block_id)) else {
+        return (false, format!("no player ({} webviews)", player::alive()));
+    };
+    let r = |v: Pixels| (v.as_f32() * scale).round() as i32;
+    let want = [r(at.left()), r(at.top()), r(at.right()) - r(at.left()), r(at.bottom()) - r(at.top())];
+    let near = state.webview_bounds.is_some_and(|got| got.iter().zip(want).all(|(g, w)| (g - w).abs() <= 1));
+    let visible = state.placement.as_ref().is_some_and(|p| p.visible);
+    let ok = state.block_id == block_id && state.phase == player::Phase::Playing && player::alive() == 1 && near && visible;
+    (ok, format!("{:?}, {} webviews, webview {:?}, box {want:?}, clip {:?}", state.phase, player::alive(), state.webview_bounds, state.placement.map(|p| p.clip)))
 }
 
 fn workspace_id(app: &LeyraApp, cx: &App) -> String {

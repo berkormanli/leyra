@@ -60,6 +60,7 @@ pub fn render(toasts: &[Toast], on_dismiss: impl Fn(u64, &mut App) + 'static, cx
                 .shadow_lg()
                 .cursor_pointer()
                 .child(t.message.clone())
+                .child(super::occluder())
                 .on_click(move |_, _, cx| dismiss(id, cx))
         }))),
     )

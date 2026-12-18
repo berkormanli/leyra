@@ -15,6 +15,7 @@ pub mod commands;
 pub mod database_view;
 mod embed;
 pub(crate) mod html;
+pub mod player;
 pub mod inline;
 pub mod ops;
 
@@ -1286,7 +1287,7 @@ impl Editor {
         let bounds = state.range_to_bounds(&(range.start..range.start))?;
         let at = point(bounds.left(), bounds.top() - px(8.));
         let mac = keymap::is_mac();
-        let bar = h_flex().id("format-toolbar").gap(px(2.)).p(px(3.)).rounded(px(8.)).border_1().border_color(p.line).bg(p.surface).shadow_lg().children(TOOLBAR.iter().enumerate().map(|(i, item)| {
+        let bar = h_flex().id("format-toolbar").gap(px(2.)).p(px(3.)).rounded(px(8.)).border_1().border_color(p.line).bg(p.surface).shadow_lg().child(ui::occluder()).children(TOOLBAR.iter().enumerate().map(|(i, item)| {
             let action = item.action;
             let tip: SharedString = format!("{} ({})", item.title, keymap::label(item.shortcut, mac)).into();
             div()

@@ -312,7 +312,13 @@ pub fn heading(text: impl Into<SharedString>, size: f32, cx: &App) -> Div {
 /// `.popover`: a floating surface (menus).
 pub fn popover(cx: &App) -> Div {
     let p = cx.look();
-    v_flex().p_1().rounded(px(8.)).border_1().border_color(p.line).bg(p.surface).shadow_lg().text_size(px(14.)).text_color(p.ink)
+    v_flex().p_1().rounded(px(8.)).border_1().border_color(p.line).bg(p.surface).shadow_lg().text_size(px(14.)).text_color(p.ink).child(occluder())
+}
+
+/// Marks an overlay for the inline video player, which is a native view drawn above the app: it
+/// is cut out wherever an overlay with this inside is.
+pub fn occluder() -> impl IntoElement {
+    crate::editor::player::occluder()
 }
 
 /// `.menu-item`.
@@ -341,6 +347,7 @@ pub fn modal(id: &'static str, width: f32, top: Option<f32>, on_close: impl Fn(&
             .size_full()
             .occlude()
             .bg(p.scrim)
+            .child(occluder())
             .flex()
             .justify_center()
             .map(|d| match top {
@@ -387,6 +394,7 @@ pub fn side_panel(id: &'static str, content: impl IntoElement, cx: &App) -> AnyE
             .py_3()
             .gap(px(10.))
             .overflow_y_scroll()
+            .child(occluder())
             .child(content),
     )
     .into_any_element()

@@ -206,7 +206,7 @@ pub fn panel_frame(panel: Entity<AutomationsPanel>, window: &mut Window, _: &mut
     let viewport = window.viewport_size();
     let top = px(chrome::BAR_HEIGHT);
     let width = px(PANEL_WIDTH).min(viewport.width);
-    deferred(anchored().position_mode(AnchoredPositionMode::Window).position(point(viewport.width - width, top)).child(div().w(width).h(viewport.height - top).child(panel))).with_priority(2)
+    deferred(anchored().position_mode(AnchoredPositionMode::Window).position(point(viewport.width - width, top)).child(div().w(width).h(viewport.height - top).child(ui::occluder()).child(panel))).with_priority(2)
 }
 
 impl Render for AutomationsPanel {

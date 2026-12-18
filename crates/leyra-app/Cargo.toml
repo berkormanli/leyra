@@ -30,8 +30,13 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 webpki-roots = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 regex.workspace = true
+# The GPUI window's handle, for parenting the video player's webview (editor/player.rs).
+raw-window-handle = "0.6"
 
 # The clipboard's HTML flavour (CF_HTML), which GPUI doesn't expose: the same `windows` crate (and
 # features) GPUI's Windows platform already builds.
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole"] }
+# Inline video embeds (blocks/Embed.svelte's <iframe>): a WebView2 child window over the block,
+# created only while a video plays (no webview, no WebView2 processes otherwise).
+wry = { version = "0.58", default-features = false }

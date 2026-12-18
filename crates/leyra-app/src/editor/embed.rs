@@ -1,5 +1,5 @@
 //! Non-text blocks: the divider (blocks/Divider.svelte) and embeds (blocks/Embed.svelte): a link,
-//! an image, a video (opened in the browser: no webview here) or an uploaded file.
+//! an image, a video (played inline in a webview created on play: see `player`) or an uploaded file.
 
 use std::collections::HashMap;
 use std::io::Read as _;
@@ -14,7 +14,7 @@ use gpui_kit::*;
 use leyra_shared::blocks::{BlockNode, props};
 use serde_json::json;
 
-use super::Editor;
+use super::{Editor, player};
 use crate::api;
 use crate::style::LookExt as _;
 use crate::ui::{self, button, toast};
@@ -41,8 +41,7 @@ pub enum ImageSlot {
 
 pub type Images = HashMap<String, ImageSlot>;
 
-/// `toEmbedUrl`: watch/share URLs that have an embeddable player. The desktop opens them in the
-/// browser, so this only decides how the card looks.
+/// `toEmbedUrl`: watch/share URLs that have an embeddable player (the iframe's `src`).
 pub fn player_url(url: &str) -> Option<String> {
     let (host, path, query) = split_url(url)?;
     let param = |name: &str| query.split('&').find_map(|kv| kv.strip_prefix(&format!("{name}="))).filter(|v| !v.is_empty());
@@ -270,6 +269,73 @@ impl Editor {
         });
     }
 
+    /// Plays the block's video inline (the poster's play button; also the self-test).
+    pub fn play_embed(&mut self, block_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(src) = self.blocks.iter().find(|b| b.id == block_id).and_then(|b| player_url(b.prop_str("url").unwrap_or_default())) else { return };
+        // WebView2's profile lives with the app's data (the self-test's stays in its temp folder).
+        let data_dir = ui::with_cache(cx).and_then(|c| c.docs_dir().parent()?.parent().map(|root| root.join("webview")));
+        player::play(cx.entity_id(), block_id, player::autoplay_src(&src), data_dir, window, cx);
+        cx.notify();
+    }
+
+    /// The iframe's place (16:9, like `iframe { aspect-ratio: 16 / 9 }`): a poster with a play
+    /// button until played, then the webview laid over it.
+    fn render_player(&mut self, id: &str, url: &str, host: &str, src: &str, cx: &mut Context<Self>) -> AnyElement {
+        let phase = player::phase(cx.entity_id(), id);
+        let open = url.to_string();
+        let open_link = div()
+            .id(SharedString::from(format!("player-open-{id}")))
+            .absolute()
+            .top(px(8.))
+            .right(px(8.))
+            .px(px(8.))
+            .py(px(3.))
+            .rounded(px(4.))
+            .text_size(px(12.))
+            .text_color(rgba(0xffffffcc))
+            .bg(rgba(0x00000066))
+            .cursor_pointer()
+            .hover(|s| s.bg(rgba(0x000000aa)))
+            .child("Open in browser ↗")
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                cx.open_url(&open);
+            });
+        let centered = || v_flex().absolute().top_0().left_0().size_full().items_center().justify_center().gap(px(6.)).px_4().text_color(rgba(0xffffffdd)).text_size(px(13.));
+        let frame = div()
+            .id(SharedString::from(format!("player-{id}")))
+            .relative()
+            .w_full()
+            .aspect_ratio(16. / 9.)
+            .rounded(px(4.))
+            .overflow_hidden()
+            .bg(rgb(0x111214))
+            .child(player::player_box(cx.entity_id(), id));
+        match phase {
+            None => {
+                let play_id = id.to_string();
+                frame
+                    .cursor_pointer()
+                    .child(
+                        centered()
+                            .child(div().size(px(64.)).rounded_full().bg(rgba(0xffffffe6)).text_color(rgb(0x111214)).text_size(px(24.)).flex().items_center().justify_center().pl(px(4.)).child("▶"))
+                            .child(div().mt(px(6.)).text_size(px(15.)).text_color(gpui_kit::white()).child(format!("Video on {host}")))
+                            .child(div().max_w_full().truncate().text_color(rgba(0xffffff99)).text_size(px(12.)).child(src.to_string())),
+                    )
+                    .child(open_link)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.play_embed(&play_id, window, cx);
+                    }))
+                    .into_any_element()
+            }
+            Some(player::Phase::Starting) => frame.child(centered().child("Loading the player…")).into_any_element(),
+            Some(player::Phase::Playing) => frame.into_any_element(),
+            Some(player::Phase::Failed(error)) => frame.child(centered().child(error)).child(open_link).into_any_element(),
+        }
+    }
+
     pub(super) fn render_embed(&mut self, block: &BlockNode, locked: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = *cx.look();
         let id = block.id.clone();
@@ -314,12 +380,16 @@ impl Editor {
         } else if !url.is_empty() {
             let host = host_of(&url);
             if let Some(player) = player_url(&url) {
-                let open = url.clone();
-                card(format!("player-{id}").into())
-                    .child(div().size(px(36.)).rounded(px(6.)).bg(p.ink).text_color(p.paper).flex().items_center().justify_center().child("▶"))
-                    .child(v_flex().min_w_0().child(div().child(format!("Video on {host}"))).child(div().text_size(px(12.)).text_color(p.ink_faint).truncate().child(player)))
-                    .on_click(move |_, _, cx| cx.open_url(&open))
-                    .into_any_element()
+                if player::supported() {
+                    self.render_player(&id, &url, &host, &player, cx)
+                } else {
+                    let open = url.clone();
+                    card(format!("player-{id}").into())
+                        .child(div().size(px(36.)).rounded(px(6.)).bg(p.ink).text_color(p.paper).flex().items_center().justify_center().child("▶"))
+                        .child(v_flex().min_w_0().child(div().child(format!("Video on {host}"))).child(div().text_size(px(12.)).text_color(p.ink_faint).truncate().child(player)))
+                        .on_click(move |_, _, cx| cx.open_url(&open))
+                        .into_any_element()
+                }
             } else if looks_like_image(&url) {
                 let slot = self.image(&url, None, &url, cx);
                 image(slot)

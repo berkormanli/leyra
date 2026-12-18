@@ -21,7 +21,8 @@ The standalone server reads the Bun backend's environment variables (`API_PORT`,
 
 Differences from the Bun version: SQLite instead of Postgres, SQLite FTS5 instead of Meilisearch (no
 typo tolerance), disk storage by default (S3/MinIO still supported), plugins run in wasmi. Desktop:
-no native title bar, HTML paste/copy on Windows only (plain text and Markdown elsewhere), video embeds open in the browser.
+no native title bar, HTML paste/copy on Windows only (plain text and Markdown elsewhere), video embeds play inline
+in a WebView2 child view created on play (Windows; on other platforms they open in the browser).
 
 ## Test
 

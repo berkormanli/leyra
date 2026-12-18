@@ -41,6 +41,8 @@ pub struct PageView {
     pub status: SyncStatus,
     pub peers: Vec<Peer>,
     pub editor: Option<Entity<Editor>>,
+    /// The page's scroll position (the self-test scrolls embeds in and out of view with it).
+    pub scroll: ScrollHandle,
     menu_open: bool,
     pub history_open: bool,
     pub versions: Vec<PageVersion>,
@@ -86,6 +88,7 @@ impl PageView {
             status: SyncStatus::Connecting,
             peers: vec![],
             editor: None,
+            scroll: ScrollHandle::new(),
             menu_open: false,
             history_open: false,
             versions: vec![],
@@ -672,6 +675,7 @@ impl Render for PageView {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
                     .child(v_flex().max_w(px(760.)).mx_auto().px(px(72.)).pt(px(48.)).pb(px(120.)).when(self.page.is_some(), |d| d.child(head).child(self.editor_slot()))),
             )
             .when(self.history_open, |d| d.child(self.history_panel(cx)))

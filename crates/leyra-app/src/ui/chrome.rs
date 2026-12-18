@@ -100,6 +100,8 @@ pub fn title_bar(sidebar: Option<f32>, title: SharedString, tools: Option<AnyEle
         .h(px(BAR_HEIGHT))
         .flex_none()
         .bg(p.paper)
+        // Starts and ends each frame for the inline video player (editor/player.rs).
+        .child(crate::editor::player::frame_hook())
         .map(|bar| match sidebar {
             Some(w) => bar.child(drag_area("bar-sidebar").w(px(w)).flex_none().flex().items_center().pl(px(14.)).bg(p.sidebar).border_r_1().border_color(p.line).child(mark)),
             None => bar.child(drag_area("bar-mark").flex_none().flex().items_center().pl(px(14.)).pr(px(12.)).child(mark)),

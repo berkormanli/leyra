@@ -420,6 +420,7 @@ impl DatabaseSurface {
                     .w(width)
                     .h(viewport.height - top)
                     .occlude()
+                    .child(ui::occluder())
                     .bg(p.surface)
                     .border_l_1()
                     .border_t_1()
