@@ -25,6 +25,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/auth/refresh", post(refresh))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/me", axum::routing::get(me).patch(update_me))
+        .merge(crate::auth::hub::test_router())
 }
 
 fn cookie(state: &AppState, path: &str, max_age: i64) -> CookieOptions {
@@ -94,7 +95,7 @@ async fn login(State(state): State<AppState>, headers: HeaderMap, body: Body) ->
 
 /// Pulsar Hub sign-in (404 unless LEYRA_HUB_SSO_SECRET is set). See auth/hub.rs.
 async fn hub(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
-    if state.config.hub.sso_secret.is_empty() {
+    if !crate::auth::hub::enabled(&state) {
         return Err(ApiError::new(404, "not_found", "route not found"));
     }
     crate::auth::hub::sign_in(&state, &headers).await
