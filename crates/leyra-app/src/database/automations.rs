@@ -21,6 +21,9 @@ use crate::ui::{self, button, chrome, dialog, toast};
 
 pub const PANEL_WIDTH: f32 = 400.;
 
+/// What a browser says for an empty `<select required>` on submit.
+const REQUIRED: &str = "Please select an item in the list.";
+
 pub struct AutomationsPanel {
     surface: WeakEntity<DatabaseSurface>,
     db_id: String,
@@ -31,6 +34,8 @@ pub struct AutomationsPanel {
     pub members: Vec<Member>,
     pub runs: HashMap<String, Vec<AutomationRun>>,
     pub creating: bool,
+    /// The required select left empty on submit (`<select required>`): "a-prop" or "a-user".
+    pub invalid: Option<&'static str>,
     dropdowns: Dropdowns,
 
     // form state
@@ -73,6 +78,7 @@ impl AutomationsPanel {
             members: vec![],
             runs: HashMap::new(),
             creating: false,
+            invalid: None,
             dropdowns: Dropdowns::default(),
             name,
             event: "entry.created".into(),
@@ -156,7 +162,21 @@ impl AutomationsPanel {
         (if name.is_empty() { "Automation".into() } else { name }, trigger, action)
     }
 
+    /// The form's own validation: the action's property / member select is `required`.
+    pub fn missing_field(&self) -> Option<&'static str> {
+        match self.action_type.as_str() {
+            "set_property" if self.action_prop.is_empty() => Some("a-prop"),
+            "send_email" if self.email_user.is_empty() => Some("a-user"),
+            _ => None,
+        }
+    }
+
     pub fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.invalid = self.missing_field();
+        if self.invalid.is_some() {
+            cx.notify();
+            return;
+        }
         let (name, trigger, action) = self.form(cx);
         let db = self.db_id.clone();
         ui::spawn_api_in(window, cx, move |c| api::create_automation(c, &db, &name, &trigger, &[action], None), |this: &mut Self, res, window, cx| match res {
@@ -311,16 +331,27 @@ impl Render for AutomationsPanel {
                             vec![("set_property".into(), "Set a property".into()), ("create_page".into(), "Create a page".into()), ("send_email".into(), "Email a member".into())],
                             false,
                             dd.is_open("a-action"),
-                            |this: &mut Self, v, _, _| this.action_type = v,
+                            |this: &mut Self, v, _, _| {
+                                this.action_type = v;
+                                this.invalid = None;
+                            },
                             cx,
                         ))
                         .map(|d| match self.action_type.as_str() {
                             "set_property" => d
-                                .child(controls::select_box("a-prop", &self.action_prop, action_props, false, dd.is_open("a-prop"), |this: &mut Self, v, _, _| this.action_prop = v, cx))
+                                .child(controls::select_box("a-prop", &self.action_prop, action_props, false, dd.is_open("a-prop"), |this: &mut Self, v, _, _| {
+                                    this.action_prop = v;
+                                    this.invalid = None;
+                                }, cx))
+                                .when(self.invalid == Some("a-prop"), |d| d.child(ui::error_text(REQUIRED, cx).text_size(px(13.))))
                                 .child(ui::text_input(&self.action_value).small()),
                             "create_page" => d.child(ui::text_input(&self.page_title).small()),
                             _ => d
-                                .child(controls::select_box("a-user", &self.email_user, member_options, false, dd.is_open("a-user"), |this: &mut Self, v, _, _| this.email_user = v, cx))
+                                .child(controls::select_box("a-user", &self.email_user, member_options, false, dd.is_open("a-user"), |this: &mut Self, v, _, _| {
+                                    this.email_user = v;
+                                    this.invalid = None;
+                                }, cx))
+                                .when(self.invalid == Some("a-user"), |d| d.child(ui::error_text(REQUIRED, cx).text_size(px(13.))))
                                 .child(ui::text_input(&self.email_subject).small()),
                         })
                         .child(div().text_size(px(13.)).text_color(p.ink_faint).child("Use {{title}} or {{Property name}} in text.")),

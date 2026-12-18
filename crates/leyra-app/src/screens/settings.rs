@@ -246,7 +246,7 @@ impl SettingsView {
             let result = cx
                 .background_spawn(async move {
                     let bytes = std::fs::read(&path).map_err(|e| crate::api::ApiError { status: 0, code: "read".into(), message: e.to_string(), details: None })?;
-                    api::upload_file(&api, &ws, &name, mime_for(&name), &bytes)
+                    api::upload_file(&api, &ws, &name, mime_for(&name), &bytes, &|_| {})
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {

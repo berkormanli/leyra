@@ -110,24 +110,11 @@ impl PageView {
         ui::spawn_api_in(window, cx, move |c| cache.with_offline(&format!("page:{id}"), || api::page(c, &id)), |this: &mut Self, res, window, cx| {
             match res {
                 Ok((page, _)) => this.set_page(page, window, cx),
-                // PHASE: the Rust server has no /pages routes yet ("route not found"); show the
-                // page from the workspace tree meanwhile. Remove once routes/pages.rs lands.
-                Err(err) if err.status == 404 && err.message == "route not found" => match this.from_tree(cx) {
-                    Some(page) => this.set_page(page, window, cx),
-                    None => this.not_found = true,
-                },
                 Err(err) if err.status == 404 || err.status == 403 => this.not_found = true,
                 Err(err) => toast::error(cx, err.message),
             }
             cx.notify();
         });
-    }
-
-    fn from_tree(&self, cx: &App) -> Option<Page> {
-        let shell = self.shell.upgrade()?;
-        let shell = shell.read(cx);
-        let summary = shell.pages().iter().find(|p| p.id == self.page_id)?.clone();
-        Some(Page { summary, role: shell.role()? })
     }
 
     fn set_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
@@ -278,7 +265,6 @@ impl PageView {
     pub fn open_history(&mut self, cx: &mut Context<Self>) {
         self.menu_open = false;
         self.history_open = true;
-        self.share_open = false;
         let id = self.page_id.clone();
         ui::spawn_api(cx, move |c| api::versions(c, &id).unwrap_or_default(), |this: &mut Self, v, cx| {
             this.versions = v;
@@ -287,10 +273,12 @@ impl PageView {
         cx.notify();
     }
 
+    /// `prompt(...) ?? undefined`: Cancel still saves, unnamed (like the web).
     fn save_version(&mut self, cx: &mut Context<Self>) {
         let me = cx.entity().downgrade();
         let id = self.page_id.clone();
-        dialog::prompt(cx, "Name this version (optional)", "", move |label, _, cx| {
+        dialog::prompt_or_cancel(cx, "Name this version (optional)", "", move |label, _, cx| {
+            let label = label.unwrap_or_default();
             let _ = me.update(cx, |_, cx| {
                 ui::spawn_api(
                     cx,
@@ -363,7 +351,6 @@ impl PageView {
     pub fn open_share(&mut self, cx: &mut Context<Self>) {
         self.menu_open = false;
         self.share_open = true;
-        self.history_open = false;
         let id = self.page_id.clone();
         ui::spawn_api(cx, move |c| api::page_permissions(c, &id).unwrap_or_default(), |this: &mut Self, g, cx| {
             this.grants = g;

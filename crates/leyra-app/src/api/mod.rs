@@ -317,10 +317,11 @@ pub fn download_file(c: &Client, id: &str) -> ApiResult<SignedDownload> {
 pub fn remove_file(c: &Client, id: &str) -> ApiResult<Value> {
     c.del(&format!("/api/v1/files/{id}"))
 }
-/// sign → PUT to storage → finalize (TECHNICAL_SOURCE_OF_TRUTH.md §8).
-pub fn upload_file(c: &Client, workspace_id: &str, name: &str, mime: &str, bytes: &[u8]) -> ApiResult<FileRecord> {
+/// sign → PUT to storage → finalize (TECHNICAL_SOURCE_OF_TRUTH.md §8). `progress` gets the
+/// fraction of the PUT sent (`onProgress`).
+pub fn upload_file(c: &Client, workspace_id: &str, name: &str, mime: &str, bytes: &[u8], progress: &(dyn Fn(f64) + Sync)) -> ApiResult<FileRecord> {
     let signed: SignedUpload = c.post("/api/v1/files/sign", json!({ "workspaceId": workspace_id, "filename": name, "mime": mime, "size": bytes.len() }))?;
-    c.put_bytes(&signed.url, &signed.headers, bytes)?;
+    c.put_bytes(&signed.url, &signed.headers, bytes, progress)?;
     c.post("/api/v1/files/metadata", json!({ "workspaceId": workspace_id, "key": signed.key, "name": name }))
 }
 

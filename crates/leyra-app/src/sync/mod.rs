@@ -27,8 +27,9 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 
-pub use transport::{ConnectionStatus, Transport, TransportConfig, TransportEvent};
+pub use transport::{ConnectionStatus, Transport, TransportConfig, TransportEvent, reconnect_all};
 
+use crate::api::{Client, Refresh};
 use crate::ui;
 
 /// Connects to a room on the current server with the session's access token (read again on
@@ -36,8 +37,28 @@ use crate::ui;
 pub fn connect(doc_id: &str, cx: &App) -> Transport {
     let client = ui::client(cx);
     let base = client.base_url().to_string();
-    let token: transport::TokenFn = Arc::new(move || client.access_token());
+    let token: transport::TokenFn = Arc::new(move || access_token(&client));
     Transport::connect(TransportConfig::new(doc_id, &base, token))
+}
+
+/// Port of `getAccessToken` (session.ts): the in-memory token, or, when there is none (an
+/// offline start, a dropped session), a refresh with the stored refresh token first. Blocking.
+pub fn access_token(client: &Client) -> Option<String> {
+    if let Some(token) = client.access_token() {
+        return Some(token);
+    }
+    if !client.has_stored_session() {
+        return None;
+    }
+    match client.refresh() {
+        Refresh::Ok(tokens) => Some(tokens.token),
+        // The session is gone: the next API call takes the app back to sign-in.
+        Refresh::Invalid => {
+            client.mark_unauthorized();
+            None
+        }
+        Refresh::Offline => None,
+    }
 }
 
 /// Delivers the transport's events to a view, in order, until the returned task is dropped or

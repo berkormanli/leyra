@@ -4,6 +4,8 @@
 use std::collections::HashMap;
 use std::io::Read as _;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
@@ -24,6 +26,8 @@ pub struct EmbedState {
     pub draft: Entity<InputState>,
     pub error: String,
     pub uploading: bool,
+    /// Fraction of the upload sent ("Uploading 42%").
+    pub progress: f64,
     _sub: Subscription,
 }
 
@@ -153,7 +157,7 @@ impl Editor {
                     this.submit_embed(&id, cx);
                 }
             });
-            self.embeds.insert(block_id.to_string(), EmbedState { draft, error: String::new(), uploading: false, _sub: sub });
+            self.embeds.insert(block_id.to_string(), EmbedState { draft, error: String::new(), uploading: false, progress: 0., _sub: sub });
         }
         self.embeds.get_mut(block_id).expect("just inserted")
     }
@@ -190,16 +194,35 @@ impl Editor {
                 }
                 cx.notify();
             });
-            let result = cx
-                .background_spawn(async move {
-                    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+            // The PUT reports how much it sent; the button shows it while the upload runs.
+            let sent = Arc::new(AtomicU64::new(0));
+            let done = Arc::new(AtomicBool::new(false));
+            let (report, finished) = (sent.clone(), done.clone());
+            let upload = cx.background_spawn(async move {
+                let result = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|bytes| {
                     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
-                    api::upload_file(&api, &ws, &name, mime_for(&name), &bytes).map_err(|e| e.message)
-                })
-                .await;
+                    api::upload_file(&api, &ws, &name, mime_for(&name), &bytes, &|p| report.store(p.to_bits(), Ordering::Relaxed)).map_err(|e| e.message)
+                });
+                finished.store(true, Ordering::SeqCst);
+                result
+            });
+            while !done.load(Ordering::SeqCst) {
+                cx.background_executor().timer(Duration::from_millis(100)).await;
+                let progress = f64::from_bits(sent.load(Ordering::Relaxed));
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(s) = this.embeds.get_mut(&id) {
+                        if s.progress != progress {
+                            s.progress = progress;
+                            cx.notify();
+                        }
+                    }
+                });
+            }
+            let result = upload.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(s) = this.embeds.get_mut(&id) {
                     s.uploading = false;
+                    s.progress = 0.;
                     if let Err(e) = &result {
                         s.error = e.clone();
                     }
@@ -311,6 +334,7 @@ impl Editor {
         } else if !locked {
             let state = self.embed_state(&id, window, cx);
             let uploading = state.uploading;
+            let percent = (state.progress * 100.).round() as i64;
             let draft = state.draft.clone();
             let (submit_id, upload_id) = (id.clone(), id.clone());
             h_flex()
@@ -323,7 +347,7 @@ impl Editor {
                 .child(button(SharedString::from(format!("embed-{id}")), "Embed").on_click(cx.listener(move |this, _, _, cx| this.submit_embed(&submit_id, cx))))
                 .child(div().text_color(p.ink_faint).child("or"))
                 .child(
-                    button(SharedString::from(format!("upload-{id}")), if uploading { "Uploading…" } else { "Upload file" })
+                    button(SharedString::from(format!("upload-{id}")), if uploading { format!("Uploading {percent}%") } else { "Upload file".into() })
                         .disabled(uploading || self.workspace_id.is_empty())
                         .on_click(cx.listener(move |this, _, _, cx| this.upload_embed(&upload_id, cx))),
                 )

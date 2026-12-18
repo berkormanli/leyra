@@ -29,11 +29,12 @@ pub struct DatabaseView {
 }
 
 impl DatabaseView {
-    pub fn new(shell: WeakEntity<WorkspaceView>, workspace_id: String, db_id: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `options` carries the route's `?viewId=` and `?entry=` (a search result opens its entry).
+    pub fn new(shell: WeakEntity<WorkspaceView>, workspace_id: String, db_id: String, options: SurfaceOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("Untitled database"));
         let surface = {
             let (db, ws) = (db_id.clone(), workspace_id.clone());
-            cx.new(|cx| DatabaseSurface::new(db, ws, SurfaceOptions::default(), window, cx))
+            cx.new(|cx| DatabaseSurface::new(db, ws, options, window, cx))
         };
         let subs = vec![
             cx.subscribe_in(&name, window, |this: &mut Self, _, ev: &InputEvent, _, cx| {
@@ -58,12 +59,6 @@ impl DatabaseView {
             }),
         ];
         DatabaseView { shell, workspace_id, db_id, name, surface, suppress: false, rename_task: None, _subs: subs }
-    }
-
-    /// A `doc_changed` notice of the `db:<id>` room (wired by the sync client after merge).
-    #[allow(dead_code)]
-    pub fn on_remote_change(&mut self, reason: Option<&str>, entity_id: Option<&str>, cx: &mut Context<Self>) {
-        self.surface.update(cx, |s, cx| s.on_remote_change(reason, entity_id, cx));
     }
 
     pub fn title(&self, cx: &App) -> String {

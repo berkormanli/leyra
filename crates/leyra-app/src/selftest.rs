@@ -233,6 +233,42 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
         });
         shot!("trash");
 
+        // 6b. Live sidebar: another client (its own session, no UI) creates a page over the REST
+        // API; the workspace room's `doc_changed` notice brings it into the tree with no local
+        // action. Then it archives the page, which leaves the tree the same way.
+        expect!("the sidebar is in the workspace sync room", 15, |app: &mut LeyraApp, _, cx| {
+            let Screen::Workspace(ws) = &app.screen else { return (false, String::new()) };
+            let status = ws.read(cx).room_status();
+            (status == Some(crate::sync::ConnectionStatus::Online), format!("{status:?}"))
+        });
+        let other = this.update(cx, |app, cx| (ui::client(cx).base_url().to_string(), workspace_id(app, cx))).ok();
+        let remote = match other {
+            Some((base, ws)) => {
+                exec.spawn(async move {
+                    let c = api::Client::new(&base, None);
+                    let tokens = api::login(&c, EMAIL, PASSWORD).ok()?;
+                    c.apply_tokens(&tokens);
+                    let page = api::create_page(&c, &api::NewPage { workspace_id: ws, title: Some("From another client".into()), ..Default::default() }).ok()?;
+                    Some((c, page.id))
+                })
+                .await
+            }
+            None => None,
+        };
+        expect!("a page another client creates over the API appears in the sidebar by itself", 10, |app: &mut LeyraApp, _, cx| {
+            let Screen::Workspace(ws) = &app.screen else { return (false, String::new()) };
+            let titles: Vec<String> = ws.read(cx).pages().iter().map(|p| p.title.clone()).collect();
+            (titles.iter().any(|t| t == "From another client"), format!("{titles:?}"))
+        });
+        if let Some((c, id)) = remote {
+            let _ = exec.spawn(async move { api::archive_page(&c, &id) }).await;
+        }
+        expect!("the other client's archive takes it out of the sidebar by itself", 10, |app: &mut LeyraApp, _, cx| {
+            let Screen::Workspace(ws) = &app.screen else { return (false, String::new()) };
+            let titles: Vec<String> = ws.read(cx).pages().iter().map(|p| p.title.clone()).collect();
+            (!titles.iter().any(|t| t == "From another client") && titles.len() == 1, format!("{titles:?}"))
+        });
+
         // 7. Settings: members (you, owner), invite, roles, account, audit log, plugins.
         act!(|app: &mut LeyraApp, window, cx| app.navigate(crate::app::Route::Workspace { id: workspace_id(app, cx), view: WsView::Settings(None) }, window, cx));
         expect!("settings opens on members: you, as owner", 10, |app: &mut LeyraApp, _, cx| settings(app, cx, |s| {
@@ -616,6 +652,36 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
         // Automations: "when an entry is created, set Status to Todo".
         act!(|app: &mut LeyraApp, window, cx| with_db(app, cx, |s, cx| s.open_automations(window, cx)));
         exec.timer(Duration::from_millis(300)).await;
+        // The form's required selects: no property (set a property) / no member (email) → not sent.
+        act!(|app: &mut LeyraApp, window, cx| with_db(app, cx, |s, cx| {
+            if let Some(panel) = s.automations.clone() {
+                panel.update(cx, |a, cx| {
+                    a.creating = true;
+                    a.action_type = "set_property".into();
+                    a.action_prop = String::new();
+                    a.create(window, cx);
+                });
+            }
+        }));
+        exec.timer(Duration::from_millis(300)).await;
+        expect!("a new automation needs the action's property before it is sent", 5, |app: &mut LeyraApp, _, cx| db_check_cx(app, cx, |s, cx| {
+            let Some(a) = s.automations.as_ref().map(|a| a.read(cx)) else { return (false, "no panel".into()) };
+            (a.invalid == Some("a-prop") && a.loaded && a.automations.is_empty(), format!("invalid {:?}, {} automations", a.invalid, a.automations.len()))
+        }));
+        act!(|app: &mut LeyraApp, window, cx| with_db(app, cx, |s, cx| {
+            if let Some(panel) = s.automations.clone() {
+                panel.update(cx, |a, cx| {
+                    a.action_type = "send_email".into();
+                    a.email_user = String::new();
+                    a.create(window, cx);
+                });
+            }
+        }));
+        exec.timer(Duration::from_millis(300)).await;
+        expect!("…and an email action needs its member", 5, |app: &mut LeyraApp, _, cx| db_check_cx(app, cx, |s, cx| {
+            let Some(a) = s.automations.as_ref().map(|a| a.read(cx)) else { return (false, "no panel".into()) };
+            (a.invalid == Some("a-user") && a.automations.is_empty(), format!("invalid {:?}, {} automations", a.invalid, a.automations.len()))
+        }));
         act!(|app: &mut LeyraApp, window, cx| with_db(app, cx, |s, cx| {
             let status = prop_id(s, "Status");
             if let Some(panel) = s.automations.clone() {
@@ -688,6 +754,74 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
         }));
         expect!("delete an entry", 10, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| (s.entries.len() == 3, format!("{} entries", s.entries.len()))));
 
+        // Search finds an entry; opening the hit opens its database with the entry in the drawer
+        // (`/db/<dbId>?entry=<id>`).
+        act!(|app: &mut LeyraApp, window, cx| app.navigate(crate::app::Route::Workspace { id: workspace_id(app, cx), view: WsView::Home }, window, cx));
+        act!(|app: &mut LeyraApp, window, cx| {
+            if let Screen::Workspace(ws) = &app.screen {
+                ws.update(cx, |ws, cx| ws.open_search(window, cx));
+                if let Some(search) = ws.read(cx).search.clone() {
+                    let query = search.read(cx).query.clone();
+                    query.update(cx, |s, cx| s.replace_all("Write the spec", window, cx));
+                }
+            }
+        });
+        expect!("search finds a database entry", 15, |app: &mut LeyraApp, _, cx| {
+            let Screen::Workspace(ws) = &app.screen else { return (false, String::new()) };
+            match &ws.read(cx).search {
+                Some(s) => {
+                    let hits: Vec<String> = s.read(cx).merged(cx).into_iter().map(|h| format!("{}:{}", h.kind, h.title)).collect();
+                    (hits.iter().any(|h| h == "entry:Write the spec"), format!("{hits:?}"))
+                }
+                None => (false, "closed".into()),
+            }
+        });
+        let mut entry_hit: Option<String> = None;
+        act!(|app: &mut LeyraApp, _, cx| {
+            if let Screen::Workspace(ws) = &app.screen {
+                if let Some(search) = ws.read(cx).search.clone() {
+                    let hit = search.read(cx).merged(cx).into_iter().find(|h| h.kind == "entry" && h.title == "Write the spec");
+                    if let Some(hit) = hit {
+                        entry_hit = Some(hit.id.clone());
+                        search.update(cx, |s, cx| s.open(&hit, cx));
+                    }
+                }
+            }
+        });
+        expect!("opening the entry hit opens its database with the entry's drawer", 15, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
+            let title = s.open_entry_id.as_ref().and_then(|id| s.entries.iter().find(|e| &e.id == id)).map(|e| e.title.clone());
+            (!s.loading && entry_hit.is_some() && s.open_entry_id == entry_hit && title.as_deref() == Some("Write the spec"), format!("open {title:?}"))
+        }));
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| s.close_entry(cx)));
+
+        // Session expiry: the session ends (refresh token gone); the next API call gets 401 and
+        // goes to sign-in; signing in again returns to this database and view (`?next=`).
+        let before = this.update(cx, |app, cx| app.current_route(cx)).ok().flatten();
+        act!(|app: &mut LeyraApp, _, cx| {
+            ui::client(cx).clear_tokens();
+            if let Screen::Workspace(ws) = &app.screen {
+                ws.update(cx, |ws, cx| ws.reload(cx));
+            }
+        });
+        expect!("a 401 after the session ended goes to sign-in, remembering the route", 10, |app: &mut LeyraApp, _, _| {
+            (matches!(app.screen, Screen::Login(_)) && app.next_route.is_some(), format!("next {:?}", app.next_route.as_ref().map(|(_, r)| r)))
+        });
+        act!(|app: &mut LeyraApp, window, cx| {
+            if let Screen::Login(v) = &app.screen {
+                v.update(cx, |v, cx| {
+                    ui::set_value(&v.email, EMAIL, window, cx);
+                    ui::set_value(&v.password, PASSWORD, window, cx);
+                    v.submit(window, cx);
+                });
+            }
+        });
+        let want = &before;
+        expect!("signing in again returns to the same database view", 20, |app: &mut LeyraApp, _, cx| {
+            let now = app.current_route(cx);
+            let is_db = matches!(&now, Some(crate::app::Route::Workspace { view: WsView::Database { view: Some(_), .. }, .. }));
+            (is_db && now == *want && db_check(app, cx, |s| (!s.loading, String::new())).0, format!("{now:?}"))
+        });
+
         // Optional: a big database for the memory measurement (LEYRA_SELFTEST_DB_ROWS=1000).
         let big: usize = std::env::var("LEYRA_SELFTEST_DB_ROWS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
         let mut big_db: Option<String> = None;
@@ -707,7 +841,7 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
         act!(move |app: &mut LeyraApp, window, cx| {
             let id = workspace_id(app, cx);
             let view = match (&target, &app.screen) {
-                (Some(db), _) => Some(WsView::Database(db.clone())),
+                (Some(db), _) => Some(WsView::database(db.clone())),
                 (None, Screen::Workspace(ws)) => ws.read(cx).pages().first().map(|p| WsView::Page(p.id.clone())),
                 _ => None,
             };

@@ -165,11 +165,12 @@ pub struct Btn {
     small: bool,
     disabled: bool,
     full: bool,
+    tooltip: Option<SharedString>,
     on_click: Option<ClickHandler>,
 }
 
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Btn {
-    Btn { id: id.into(), label: label.into(), icon: None, variant: Variant::Default, small: false, disabled: false, full: false, on_click: None }
+    Btn { id: id.into(), label: label.into(), icon: None, variant: Variant::Default, small: false, disabled: false, full: false, tooltip: None, on_click: None }
 }
 
 impl Btn {
@@ -195,6 +196,11 @@ impl Btn {
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+    /// The web's `title=` on the button.
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(text.into());
         self
     }
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
@@ -237,6 +243,7 @@ impl RenderOnce for Btn {
             .when(!disabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
             .when_some(self.icon, |d, i| d.child(i.size_3p5()))
             .when(!self.label.is_empty(), |d| d.child(self.label))
+            .when_some(self.tooltip, |d, tip| d.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)))
             .when_some(self.on_click.filter(|_| !disabled), |d, f| d.on_click(move |e, w, cx| f(e, w, cx)))
     }
 }

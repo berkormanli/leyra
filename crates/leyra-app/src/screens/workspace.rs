@@ -7,15 +7,18 @@
 //! or onto the "Pages" header (back to the top level), via `PATCH /pages/:id {parentId}`.
 
 use std::collections::{BTreeMap, HashMap};
+use std::time::Duration;
 
 use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use leyra_shared::protocol::{ServerMessage, workspace_doc_id};
 use leyra_shared::roles::{Role, can_edit};
 use serde_json::json;
 
 use crate::api::{self, Database, PageSummary, Template, Tree, Workspace};
 use crate::app::{Route, WsView};
+use crate::database::SurfaceOptions;
 use crate::screens::database::DatabaseView;
 use crate::screens::page::PageView;
 use crate::screens::search::SearchModal;
@@ -23,6 +26,7 @@ use crate::screens::settings::SettingsView;
 use crate::screens::templates::TemplatePicker;
 use crate::screens::trash::TrashView;
 use crate::style::{ACCENTS, LookExt as _, Palette};
+use crate::sync::{self, ConnectionStatus, Transport, TransportEvent};
 use crate::ui::icons::Lucide;
 use crate::ui::{self, dialog, toast};
 
@@ -53,6 +57,11 @@ pub struct WorkspaceView {
     pub templates: Option<Entity<TemplatePicker>>,
     templates_parent: Option<String>,
     loaded: bool,
+    /// The `workspace:<id>` sync room: other members' page/database changes refresh the sidebar.
+    /// Dropped with the view (a workspace switch builds a new one, joining the new room).
+    room: Option<Transport>,
+    _room_task: Option<Task<()>>,
+    room_reload: Option<Task<()>>,
 }
 
 /// A page row being dragged in the tree.
@@ -100,7 +109,11 @@ impl WorkspaceView {
             templates: None,
             templates_parent: None,
             loaded: false,
+            room: None,
+            _room_task: None,
+            room_reload: None,
         };
+        this.join_room(cx);
         this.reload(cx);
         this.show(view, window, cx);
         this
@@ -142,6 +155,31 @@ impl WorkspaceView {
         );
     }
 
+    /// Live sidebar (+layout.svelte): join the workspace room; each `doc_changed` reloads the
+    /// tree after 200 ms (coalescing bursts), like `invalidateAll` there. Coming back online after
+    /// an offline start reloads too, so the offline copy is replaced.
+    fn join_room(&mut self, cx: &mut Context<Self>) {
+        let mut room = sync::connect(&workspace_doc_id(&self.workspace_id), cx);
+        self._room_task = Some(sync::listen(&mut room, cx, |this: &mut Self, event, cx| match event {
+            TransportEvent::Message(ServerMessage::DocChanged { .. }) => this.schedule_reload(cx),
+            TransportEvent::Status(ConnectionStatus::Online) if this.offline => this.schedule_reload(cx),
+            _ => {}
+        }));
+        self.room = Some(room);
+    }
+
+    fn schedule_reload(&mut self, cx: &mut Context<Self>) {
+        self.room_reload = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(200)).await;
+            let _ = this.update(cx, |this, cx| this.reload(cx));
+        }));
+    }
+
+    /// The room connection's status (for tests and diagnostics).
+    pub fn room_status(&self) -> Option<ConnectionStatus> {
+        self.room.as_ref().map(Transport::status)
+    }
+
     pub fn pages(&self) -> &[PageSummary] {
         self.tree.as_ref().map(|t| t.pages.as_slice()).unwrap_or(&[])
     }
@@ -178,6 +216,17 @@ impl WorkspaceView {
     // ---- navigation within the workspace ----------------------------------------------------
 
     pub fn show(&mut self, view: WsView, window: &mut Window, cx: &mut Context<Self>) {
+        // The database already open, with a view or entry to show (a search result): keep it.
+        if let (WsView::Database { id, view: view_id, entry }, Content::Database(db)) = (&view, &self.content) {
+            if &db.read(cx).db_id == id {
+                let (view_id, entry) = (view_id.clone(), entry.clone());
+                let surface = db.read(cx).surface.clone();
+                surface.update(cx, |s, cx| s.reveal(view_id, entry, cx));
+                self.view = view;
+                cx.notify();
+                return;
+            }
+        }
         if view == self.view && !matches!(self.content, Content::Home) {
             return;
         }
@@ -186,7 +235,10 @@ impl WorkspaceView {
         self.content = match &view {
             WsView::Home => Content::Home,
             WsView::Page(id) => Content::Page(cx.new(|cx| PageView::new(me, ws_id, id.clone(), window, cx))),
-            WsView::Database(id) => Content::Database(cx.new(|cx| DatabaseView::new(me, ws_id, id.clone(), window, cx))),
+            WsView::Database { id, view, entry } => {
+                let options = SurfaceOptions { inline: false, initial_view_id: view.clone(), initial_entry_id: entry.clone() };
+                Content::Database(cx.new(|cx| DatabaseView::new(me, ws_id, id.clone(), options, window, cx)))
+            }
             WsView::Settings(tab) => Content::Settings(cx.new(|cx| SettingsView::new(me, ws_id, *tab, window, cx))),
             WsView::Trash => Content::Trash(cx.new(|cx| TrashView::new(me, ws_id, cx))),
         };
@@ -282,7 +334,7 @@ impl WorkspaceView {
                 ui::spawn_api(cx, move |c| api::create_database(c, &ws, &name), |this: &mut Self, res, cx| match res {
                     Ok(db) => {
                         this.reload(cx);
-                        this.go(WsView::Database(db.id), cx);
+                        this.go(WsView::database(db.id), cx);
                     }
                     Err(err) => toast::error(cx, err.message),
                 });
@@ -538,7 +590,7 @@ impl WorkspaceView {
         let on_settings = matches!(self.view, WsView::Settings(_));
         let on_trash = matches!(self.view, WsView::Trash);
         let active_db = match &self.view {
-            WsView::Database(id) => Some(id.clone()),
+            WsView::Database { id, .. } => Some(id.clone()),
             _ => None,
         };
         v_flex()
@@ -633,7 +685,7 @@ impl WorkspaceView {
                             .text_size(px(14.))
                             .map(|d| if active { d.bg(p.selected).text_color(p.ink) } else { d.text_color(p.ink_soft).hover(|s| s.bg(p.hover)) })
                             .child(div().truncate().child(label))
-                            .on_click(cx.listener(move |this, _, _, cx| this.go(WsView::Database(id.clone()), cx)))
+                            .on_click(cx.listener(move |this, _, _, cx| this.go(WsView::database(id.clone()), cx)))
                     })),
             )
             .child(div().flex_1())
@@ -690,7 +742,7 @@ impl WorkspaceView {
                 .when(!self.databases().is_empty(), |d| {
                     d.child(h2("Databases")).child(h_flex().flex_wrap().gap_3().children(self.databases().iter().map(|db| {
                         let id = db.id.clone();
-                        card(format!("home-db-{}", db.id).into(), db.icon.clone().unwrap_or("▦".into()), db.name.clone(), None).on_click(cx.listener(move |this, _, _, cx| this.go(WsView::Database(id.clone()), cx)))
+                        card(format!("home-db-{}", db.id).into(), db.icon.clone().unwrap_or("▦".into()), db.name.clone(), None).on_click(cx.listener(move |this, _, _, cx| this.go(WsView::database(id.clone()), cx)))
                     })))
                 }),
         )

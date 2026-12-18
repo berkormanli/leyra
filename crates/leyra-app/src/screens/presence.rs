@@ -66,6 +66,11 @@ pub fn hex_color(hex: &str) -> Hsla {
     u32::from_str_radix(hex.trim_start_matches('#'), 16).ok().filter(|_| hex.len() == 7).map(|v| rgb(v).into()).unwrap_or_else(|| hsla(0., 0., 0.55, 1.))
 }
 
+/// The presence tooltip: "{name} is here".
+pub fn here(name: &str) -> String {
+    format!("{name} is here")
+}
+
 pub fn initials(name: &str) -> String {
     let s: String = name.split(|c: char| c.is_whitespace() || "@._-".contains(c)).filter(|s| !s.is_empty()).take(2).filter_map(|s| s.chars().next()).flat_map(|c| c.to_uppercase()).collect();
     if s.is_empty() { "?".into() } else { s }
@@ -79,8 +84,9 @@ pub fn render(peers: &[Peer], status: SyncStatus, cx: &App) -> impl IntoElement 
             unique.push(peer);
         }
     }
-    let avatar = |bg: Hsla, text: String| {
+    let avatar = |ix: usize, bg: Hsla, text: String, title: Option<String>| {
         div()
+            .id(("peer-avatar", ix))
             .size(px(26.))
             .ml(px(-6.))
             .rounded_full()
@@ -94,6 +100,8 @@ pub fn render(peers: &[Peer], status: SyncStatus, cx: &App) -> impl IntoElement 
             .items_center()
             .justify_center()
             .child(text)
+            // `title="{name} is here"`
+            .when_some(title, |d, title| d.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)))
     };
     let led = match status {
         SyncStatus::Online => p.success,
@@ -103,8 +111,8 @@ pub fn render(peers: &[Peer], status: SyncStatus, cx: &App) -> impl IntoElement 
     h_flex()
         .gap_1()
         .pl(px(6.))
-        .children(unique.iter().take(5).map(|peer| avatar(peer.color, initials(&peer.name))))
-        .when(unique.len() > 5, |d| d.child(avatar(p.ink_faint, format!("+{}", unique.len() - 5))))
+        .children(unique.iter().take(5).enumerate().map(|(ix, peer)| avatar(ix, peer.color, initials(&peer.name), Some(here(&peer.name)))))
+        .when(unique.len() > 5, |d| d.child(avatar(5, p.ink_faint, format!("+{}", unique.len() - 5), None)))
         .child(
             h_flex()
                 .id("sync-status")

@@ -143,7 +143,7 @@ impl Editor {
                             .cursor_pointer()
                             .hover(|s| s.text_color(p.ink))
                             .child("Open as page ↗")
-                            .on_click(move |_, _, cx| ui::navigate(cx, Route::Workspace { id: ws.clone(), view: WsView::Database(db_id.clone()) })),
+                            .on_click(move |_, _, cx| ui::navigate(cx, Route::Workspace { id: ws.clone(), view: WsView::database(db_id.clone()) })),
                     ),
                 )
                 .when_some(surface, |d, s| d.child(s))

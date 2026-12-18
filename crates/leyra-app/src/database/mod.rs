@@ -757,6 +757,22 @@ impl DatabaseSurface {
         });
     }
 
+    /// Shows a view and/or opens an entry, as `?viewId=`/`?entry=` would on a fresh surface (now
+    /// if loaded, else once the load finishes).
+    pub fn reveal(&mut self, view_id: Option<String>, entry_id: Option<String>, cx: &mut Context<Self>) {
+        if self.loading || self.detail.is_none() {
+            self.initial_view_id = view_id.or(self.initial_view_id.take());
+            self.initial_entry_id = entry_id.or(self.initial_entry_id.take());
+            return;
+        }
+        if let Some(view) = view_id.filter(|v| self.views().iter().any(|x| &x.id == v)) {
+            self.select_view(&view, cx);
+        }
+        if let Some(entry) = entry_id.filter(|e| self.entries.iter().any(|x| &x.id == e)) {
+            self.open_entry(&entry, cx);
+        }
+    }
+
     pub fn open_entry(&mut self, entry_id: &str, cx: &mut Context<Self>) {
         self.commit_edit(cx);
         self.open_entry_id = Some(entry_id.to_string());

@@ -35,7 +35,8 @@ pub enum TransportEvent {
     Message(ServerMessage),
 }
 
-/// Provides the access token for each (re)connect.
+/// Provides the access token for each (re)connect. May block (it can refresh the session over
+/// HTTP): it runs on a blocking thread, never on the sync runtime itself.
 pub type TokenFn = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
 pub struct TransportConfig {
@@ -100,6 +101,17 @@ impl Transport {
     }
 }
 
+/// The browser's `online` event for every transport (y-transport.ts `onOnline`): connections
+/// waiting to retry reconnect now, with a fresh backoff. Called when the session is back.
+pub fn reconnect_all() {
+    reconnect_signal().notify_waiters();
+}
+
+fn reconnect_signal() -> &'static tokio::sync::Notify {
+    static SIGNAL: OnceLock<tokio::sync::Notify> = OnceLock::new();
+    SIGNAL.get_or_init(tokio::sync::Notify::new)
+}
+
 /// `http://h:p` → `ws://h:p` (`https` → `wss`).
 pub fn ws_origin(base: &str) -> String {
     let base = base.trim_end_matches('/');
@@ -159,7 +171,8 @@ impl Task {
     async fn run(mut self) {
         loop {
             self.set_status(ConnectionStatus::Connecting);
-            let token = (self.config.token)();
+            let token_fn = self.config.token.clone();
+            let token = tokio::task::spawn_blocking(move || token_fn()).await.ok().flatten();
             let full = match &token {
                 Some(t) => format!("{}&token={}", self.url, crate::api::encode(t)),
                 None => self.url.clone(),
@@ -192,6 +205,10 @@ impl Task {
         loop {
             tokio::select! {
                 _ = &mut sleep => return true,
+                _ = reconnect_signal().notified() => {
+                    self.attempts = 0;
+                    return true;
+                }
                 cmd = self.out.recv() => if cmd.is_none() { return false },
             }
         }

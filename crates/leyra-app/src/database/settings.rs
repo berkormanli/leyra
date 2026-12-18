@@ -30,7 +30,6 @@ impl DatabaseSurface {
             .mb_2()
             .child(
                 h_flex()
-                    .group("db-tabs")
                     .gap(px(2.))
                     .flex_wrap()
                     .children(self.views().iter().enumerate().map(|(ix, view)| {
@@ -52,7 +51,13 @@ impl DatabaseSurface {
                             .child(view.name.clone())
                             .children(self.view_peers.iter().filter(|peer| peer.view_id == view.id).map(|peer| {
                                 let color = model::parse_hex(&peer.color).map(|(r, g, b)| Hsla::from(Rgba { r, g, b, a: 1. })).unwrap_or(p.accent);
-                                div().size(px(8.)).rounded_full().bg(color)
+                                let title = crate::screens::presence::here(&peer.name);
+                                div()
+                                    .id(SharedString::from(format!("view-peer-{}", peer.client_id)))
+                                    .size(px(8.))
+                                    .rounded_full()
+                                    .bg(color)
+                                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx))
                             }))
                             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                                 if ev.click_count() >= 2 {
@@ -64,9 +69,13 @@ impl DatabaseSurface {
                             .into_any_element()
                     }))
                     .when(editable, |d| {
-                        d.child(h_flex().gap_1().invisible().group_hover("db-tabs", |s| s.visible()).children(VIEW_TYPES.iter().map(|kind| {
+                        d.child(h_flex().gap_1().children(VIEW_TYPES.iter().map(|kind| {
                             let kind = kind.to_string();
-                            button(SharedString::from(format!("add-view-{kind}")), format!("+ {kind}")).small().ghost().on_click(cx.listener(move |this, _, _, cx| this.add_view(&kind, cx)))
+                            button(SharedString::from(format!("add-view-{kind}")), format!("+ {kind}"))
+                                .small()
+                                .ghost()
+                                .tooltip(format!("Add {kind} view"))
+                                .on_click(cx.listener(move |this, _, _, cx| this.add_view(&kind, cx)))
                         })))
                     }),
             )

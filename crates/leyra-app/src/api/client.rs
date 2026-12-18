@@ -144,6 +144,11 @@ impl Client {
         self.unauthorized.swap(false, Ordering::SeqCst)
     }
 
+    /// Flags the session as gone outside a request (the sync client's refresh was rejected).
+    pub fn mark_unauthorized(&self) {
+        self.unauthorized.store(true, Ordering::SeqCst);
+    }
+
     /// Port of `applyTokens` (the in-memory part) + the cookie the server would set.
     pub fn apply_tokens(&self, t: &TokenResponse) {
         let mut tokens = self.tokens.lock().unwrap();
@@ -273,17 +278,59 @@ impl Client {
     }
 
     /// PUT raw bytes to a storage URL (signed upload); no auth header, like the browser's XHR.
-    pub fn put_bytes(&self, url: &str, headers: &serde_json::Map<String, Value>, bytes: &[u8]) -> ApiResult<()> {
+    /// The body is streamed with a Content-Length; `progress` gets the fraction sent so far
+    /// (`xhr.upload.onprogress`).
+    pub fn put_bytes(&self, url: &str, headers: &serde_json::Map<String, Value>, bytes: &[u8], progress: &(dyn Fn(f64) + Sync)) -> ApiResult<()> {
         let mut req = self.agent.put(&self.url(url));
         for (k, v) in headers {
             if let Some(v) = v.as_str() {
                 req = req.set(k, v);
             }
         }
-        match req.send_bytes(bytes) {
+        let req = req.set("content-length", &bytes.len().to_string());
+        match req.send(Progress { bytes, sent: 0, progress }) {
             Ok(_) => Ok(()),
             Err(ureq::Error::Status(status, _)) => Err(ApiError { status, code: "upload".into(), message: format!("upload failed ({status})"), details: None }),
             Err(ureq::Error::Transport(_)) => Err(ApiError { status: 0, code: "upload".into(), message: "upload failed: storage unreachable".into(), details: None }),
         }
+    }
+}
+
+/// The upload body: hands ureq at most 64 KiB at a time and reports how much went out.
+struct Progress<'a> {
+    bytes: &'a [u8],
+    sent: usize,
+    progress: &'a (dyn Fn(f64) + Sync),
+}
+
+impl std::io::Read for Progress<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = buf.len().min(64 * 1024).min(self.bytes.len() - self.sent);
+        buf[..n].copy_from_slice(&self.bytes[self.sent..self.sent + n]);
+        self.sent += n;
+        if !self.bytes.is_empty() {
+            (self.progress)(self.sent as f64 / self.bytes.len() as f64);
+        }
+        Ok(n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read as _;
+    use std::sync::Mutex;
+
+    #[test]
+    fn upload_body_reports_progress() {
+        let data = vec![7u8; 150 * 1024];
+        let seen = Mutex::new(vec![]);
+        let report = |p: f64| seen.lock().unwrap().push(p);
+        let mut body = super::Progress { bytes: &data, sent: 0, progress: &report };
+        let mut out = vec![];
+        body.read_to_end(&mut out).unwrap();
+        assert_eq!(out, data);
+        let seen = seen.into_inner().unwrap();
+        assert!(seen.len() >= 3 && seen.windows(2).all(|w| w[0] <= w[1]));
+        assert_eq!(seen.last().copied(), Some(1.0));
     }
 }

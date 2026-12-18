@@ -31,9 +31,17 @@ use crate::ui::{self, Api};
 pub enum WsView {
     Home,
     Page(String),
-    Database(String),
+    /// `/db/:id?viewId=…&entry=…`: the view to show and an entry to open in the drawer.
+    Database { id: String, view: Option<String>, entry: Option<String> },
     Settings(Option<SettingsTab>),
     Trash,
+}
+
+impl WsView {
+    /// `/db/:id` without query parameters.
+    pub fn database(id: impl Into<String>) -> Self {
+        WsView::Database { id: id.into(), view: None, entry: None }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -80,10 +88,19 @@ pub struct LeyraApp {
     toasts: Vec<Toast>,
     next_toast: u64,
     refresh_task: Option<Task<()>>,
+    /// Offline with a cached session: retries `restore_session` with backoff (the browser waits
+    /// for its `online` event).
+    online_retry: Option<Task<()>>,
+    online_attempts: u32,
+    /// `/login?next=…`: where the session ended (and whose it was), to go back after sign-in.
+    pub next_route: Option<(Option<String>, Route)>,
     window_title: String,
 }
 
 const REFRESH_MARGIN_S: i64 = 60;
+/// Offline retries: 2 s, 4 s, 8 s … up to 30 s between attempts.
+const ONLINE_RETRY_BASE_MS: u64 = 2_000;
+const ONLINE_RETRY_MAX_MS: u64 = 30_000;
 
 impl LeyraApp {
     pub fn new(paths: Paths, prefs: Prefs, mode: Option<Mode>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -100,6 +117,9 @@ impl LeyraApp {
             toasts: vec![],
             next_toast: 1,
             refresh_task: None,
+            online_retry: None,
+            online_attempts: 0,
+            next_route: None,
             window_title: String::new(),
         };
         match mode {
@@ -151,6 +171,8 @@ impl LeyraApp {
         connection::save_mode(&self.paths, None);
         self.mode = None;
         self.refresh_task = None;
+        self.online_retry = None;
+        self.next_route = None;
         self.session = Session { user: None, status: Status::Unknown, offline: false };
         self.screen = Screen::Connect(cx.new(|cx| ConnectView::new(window, cx)));
         cx.notify();
@@ -169,9 +191,36 @@ impl LeyraApp {
     /// Port of `applyTokens`.
     pub fn apply_tokens(&mut self, tokens: &TokenResponse, cx: &mut Context<Self>) {
         ui::client(cx).apply_tokens(tokens);
+        let was_offline = self.session.offline;
         self.session = Session { user: Some(tokens.user.clone()), status: Status::Authenticated, offline: false };
+        self.online_retry = None;
+        self.online_attempts = 0;
+        if was_offline {
+            // Back online: sync rooms waiting out their backoff reconnect now (`online` event).
+            crate::sync::reconnect_all();
+        }
         self.schedule_refresh(tokens.expires_in, cx);
         cx.notify();
+    }
+
+    /// Offline-first: keep working from the cached session and retry the refresh with backoff
+    /// until the server answers (the web retries on the browser's `online` event).
+    fn schedule_online_retry(&mut self, cx: &mut Context<Self>) {
+        let wait = Duration::from_millis((ONLINE_RETRY_BASE_MS << self.online_attempts.min(4)).min(ONLINE_RETRY_MAX_MS));
+        self.online_attempts += 1;
+        let window = self.window;
+        self.online_retry = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            if let Some(window) = window {
+                let _ = window.update(cx, |_, window, cx| {
+                    let _ = this.update(cx, |app, cx| {
+                        if app.session.offline {
+                            app.restore_session(true, window, cx);
+                        }
+                    });
+                });
+            }
+        }));
     }
 
     fn schedule_refresh(&mut self, expires_in: i64, cx: &mut Context<Self>) {
@@ -203,9 +252,14 @@ impl LeyraApp {
                 Refresh::Ok(tokens) => app.apply_tokens(&tokens, cx),
                 Refresh::Offline if api.cached_user().is_some() => {
                     app.session = Session { user: api.cached_user(), status: Status::Authenticated, offline: true };
+                    app.schedule_online_retry(cx);
                 }
                 _ => {
                     api.clear_tokens();
+                    app.online_retry = None;
+                    if !first {
+                        app.remember_route(cx);
+                    }
                     app.session = Session { user: None, status: Status::Anonymous, offline: false };
                 }
             }
@@ -217,10 +271,42 @@ impl LeyraApp {
         });
     }
 
-    /// Signed in from the login screen (or a magic link).
+    /// Signed in from the login screen (or a magic link): back where the session ended
+    /// (`goto(next())`), else home. Another account starts at home.
     pub fn signed_in(&mut self, tokens: TokenResponse, window: &mut Window, cx: &mut Context<Self>) {
         self.apply_tokens(&tokens, cx);
-        self.navigate(Route::Home { choose: false }, window, cx);
+        let route = match self.next_route.take() {
+            Some((user, route)) if user.is_none() || user.as_deref() == Some(tokens.user.id.as_str()) => route,
+            _ => Route::Home { choose: false },
+        };
+        self.navigate(route, window, cx);
+    }
+
+    /// The route on screen, as `location.pathname + search` would give it for `?next=`.
+    pub fn current_route(&self, cx: &App) -> Option<Route> {
+        match &self.screen {
+            Screen::Workspace(ws) => {
+                let ws = ws.read(cx);
+                let view = match (&ws.view, &ws.content) {
+                    // The view tab the surface is on now (`onViewChange` keeps `?viewId=` current).
+                    (WsView::Database { id, entry, .. }, crate::screens::workspace::Content::Database(db)) => {
+                        WsView::Database { id: id.clone(), view: db.read(cx).surface.read(cx).active_view_id.clone(), entry: entry.clone() }
+                    }
+                    (view, _) => view.clone(),
+                };
+                Some(Route::Workspace { id: ws.workspace_id.clone(), view })
+            }
+            Screen::Home(_) => Some(Route::Home { choose: false }),
+            _ => None,
+        }
+    }
+
+    /// Keeps the current route (and whose session it was) for after sign-in.
+    fn remember_route(&mut self, cx: &App) {
+        if let Some(route) = self.current_route(cx) {
+            let user = self.session.user.as_ref().map(|u| u.id.clone());
+            self.next_route = Some((user, route));
+        }
     }
 
     /// Port of `logout`, then `goto("/login")`.
@@ -233,16 +319,21 @@ impl LeyraApp {
                 cache.clear();
             }
             app.refresh_task = None;
+            app.online_retry = None;
+            app.next_route = None;
             app.session = Session { user: None, status: Status::Anonymous, offline: false };
             app.navigate(Route::Login, window, cx);
         });
     }
 
-    /// The API said 401 and the refresh failed: back to sign-in.
+    /// The API said 401 and the refresh failed: back to sign-in (`/login?next=<this route>`).
     pub fn session_expired(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.screen, Screen::Login(_) | Screen::Connect(_)) {
             return;
         }
+        self.remember_route(cx);
+        self.refresh_task = None;
+        self.online_retry = None;
         self.session = Session { user: None, status: Status::Anonymous, offline: false };
         self.navigate(Route::Login, window, cx);
     }
@@ -258,7 +349,12 @@ impl LeyraApp {
     pub fn navigate(&mut self, route: Route, window: &mut Window, cx: &mut Context<Self>) {
         // Auth guard of the (app) layout: workspace routes need a session.
         let route = match route {
-            Route::Workspace { .. } | Route::Home { .. } if self.session.status != Status::Authenticated => Route::Login,
+            Route::Workspace { .. } | Route::Home { .. } if self.session.status != Status::Authenticated => {
+                if matches!(route, Route::Workspace { .. }) {
+                    self.next_route = Some((None, route));
+                }
+                Route::Login
+            }
             r => r,
         };
         match route {
@@ -333,6 +429,8 @@ impl LeyraApp {
             if let Some(f) = d.on_ok.take() {
                 f(text, window, cx);
             }
+        } else if let Some(f) = d.on_cancel.take() {
+            f(window, cx);
         }
     }
 

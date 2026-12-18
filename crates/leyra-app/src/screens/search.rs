@@ -105,9 +105,10 @@ impl SearchModal {
         });
     }
 
-    fn open(&mut self, hit: &SearchHit, cx: &mut Context<Self>) {
+    pub fn open(&mut self, hit: &SearchHit, cx: &mut Context<Self>) {
         self.close(cx);
-        let view = if hit.kind == "page" { WsView::Page(hit.id.clone()) } else { WsView::Database(hit.db_id.clone().unwrap_or_default()) };
+        // An entry opens its database with the entry in the drawer (`/db/<dbId>?entry=<id>`).
+        let view = if hit.kind == "page" { WsView::Page(hit.id.clone()) } else { WsView::Database { id: hit.db_id.clone().unwrap_or_default(), view: None, entry: Some(hit.id.clone()) } };
         ui::navigate(cx, Route::Workspace { id: hit.workspace_id.clone(), view });
     }
 
