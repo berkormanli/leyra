@@ -1,22 +1,21 @@
-//! WebAssembly plugins (port of modules/plugins). PLACEHOLDER (owner: databases area).
+//! WebAssembly plugins (port of modules/plugins): install/run/permissions in [`service`], the
+//! wasmi sandbox in [`sandbox`].
 
 pub mod sandbox;
 pub mod service;
 
-use crate::state::AppState;
+pub use service::{PLUGIN_ORIGIN, register_hooks};
 
-pub struct Engine {}
+use crate::automations::Pending;
+
+/// Per-server plugin runtime state: the background runs in flight (`pluginsService.idle()`).
+#[derive(Default)]
+pub struct Engine {
+    pub pending: Pending,
+}
 
 impl Engine {
     pub fn new() -> Self {
-        Engine {}
+        Engine::default()
     }
 }
-
-impl Default for Engine {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-pub fn register_hooks(_state: &AppState) {}

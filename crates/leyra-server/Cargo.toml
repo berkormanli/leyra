@@ -32,4 +32,4 @@ sha2 = "0.10"
 hmac = "0.12"
 hex = "0.4"
 percent-encoding = "2"
-wasmi = "0.40"
+wasmi = { version = "2", default-features = false, features = ["std", "validate", "stable", "auto-dispatch"] }
