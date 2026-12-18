@@ -2,8 +2,7 @@
 //! breadcrumbs, presence, Share and the page menu; the page head (icon, title); the history and
 //! share panels.
 //!
-//! PHASE 2 SLOT: the block editor (lib/editor) goes where `editor_slot` draws its placeholder. It
-//! gets `page_id`, `workspace_id`, `read_only` and reports sync status/peers back through
+//! The block editor (src/editor) sits under the head and reports sync status/peers back through
 //! `set_status` / `set_peers` (the Presence inputs), like `<Editor onStatus onPeers onMetaChanged>`.
 
 use std::time::Duration;
@@ -17,6 +16,7 @@ use serde_json::json;
 
 use crate::api::{self, Grant, Page, PageVersion};
 use crate::app::{Route, WsView};
+use crate::editor::{Editor, EditorEvent};
 use crate::screens::presence::{self, Peer, SyncStatus};
 use crate::screens::workspace::{WorkspaceView, ancestors};
 use crate::style::LookExt as _;
@@ -40,6 +40,7 @@ pub struct PageView {
     pub icon: Option<String>,
     pub status: SyncStatus,
     pub peers: Vec<Peer>,
+    pub editor: Option<Entity<Editor>>,
     menu_open: bool,
     pub history_open: bool,
     pub versions: Vec<PageVersion>,
@@ -61,8 +62,11 @@ impl PageView {
         let subs = vec![
             cx.subscribe_in(&title, window, |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
                 InputEvent::Change if !this.suppress => this.save_title(window, cx),
-                // Enter moves into the editor (PHASE 2: focus the first block).
-                InputEvent::PressEnter { .. } => window.blur(cx),
+                // Enter moves into the editor's first block.
+                InputEvent::PressEnter { .. } => match this.editor.clone() {
+                    Some(editor) => editor.update(cx, |e, cx| e.focus_first(window, cx)),
+                    None => window.blur(cx),
+                },
                 _ => {}
             }),
             cx.subscribe_in(&share_email, window, |this: &mut Self, _, ev: &InputEvent, window, cx| {
@@ -81,6 +85,7 @@ impl PageView {
             icon: None,
             status: SyncStatus::Connecting,
             peers: vec![],
+            editor: None,
             menu_open: false,
             history_open: false,
             versions: vec![],
@@ -133,10 +138,51 @@ impl PageView {
         self.suppress = true;
         ui::set_value(&self.title, &title, window, cx);
         self.suppress = false;
+        self.ensure_editor(window, cx);
         // `autofocus={data.page.title === "Untitled"}`
         if fresh && self.editable() {
             self.title.update(cx, |s, cx| s.focus(window, cx));
         }
+    }
+
+    /// `readOnly={!editable || Boolean(archivedAt)}`
+    fn read_only(&self) -> bool {
+        !self.editable() || self.page.as_ref().is_some_and(|p| p.summary.archived_at.is_some())
+    }
+
+    fn ensure_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let read_only = self.read_only();
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |e, cx| e.set_read_only(read_only, cx));
+            return;
+        }
+        let (ws, id) = (self.workspace_id.clone(), self.page_id.clone());
+        let editor = cx.new(|cx| Editor::new(ws, id, read_only, window, cx));
+        self._subs.push(cx.subscribe_in(&editor, window, |this: &mut Self, _, ev: &EditorEvent, window, cx| match ev {
+            EditorEvent::Status(status) => this.set_status((*status).into(), cx),
+            EditorEvent::Peers(peers) => this.set_peers(peers.iter().map(Peer::from).collect(), cx),
+            EditorEvent::MetaChanged => this.meta_changed(window, cx),
+        }));
+        self.editor = Some(editor);
+    }
+
+    /// `onMetaChanged`: another client renamed/moved/archived the page: refetch it (keep the
+    /// title being typed) and the workspace tree.
+    fn meta_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.page_id.clone();
+        ui::spawn_api_in(window, cx, move |c| api::page(c, &id), |this: &mut Self, res, window, cx| {
+            if let Ok(page) = res {
+                if this.title.read(cx).focus_handle(cx).is_focused(window) {
+                    this.icon = page.summary.icon.clone();
+                    this.page = Some(page);
+                    this.ensure_editor(window, cx);
+                } else {
+                    this.set_page(page, window, cx);
+                }
+            }
+            cx.notify();
+        });
+        self.invalidate(cx);
     }
 
     pub fn role(&self) -> Option<Role> {
@@ -374,14 +420,12 @@ impl PageView {
         });
     }
 
-    /// For the editor (PHASE 2): connection status and peers for Presence.
-    #[allow(dead_code)]
+    /// From the editor: connection status and peers for Presence.
     pub fn set_status(&mut self, status: SyncStatus, cx: &mut Context<Self>) {
         self.status = status;
         cx.notify();
     }
 
-    #[allow(dead_code)]
     pub fn set_peers(&mut self, peers: Vec<Peer>, cx: &mut Context<Self>) {
         self.peers = peers;
         cx.notify();
@@ -468,22 +512,8 @@ impl PageView {
             )
     }
 
-    /// PHASE 2: replace with the block editor (lib/editor/Editor.svelte).
-    fn editor_slot(&self, cx: &App) -> impl IntoElement {
-        let p = *cx.look();
-        let title = self.page.as_ref().map(|p| display_title(&p.summary.title)).filter(|t| !t.is_empty()).unwrap_or_else(|| "Untitled".into());
-        v_flex()
-            .mt_4()
-            .p_5()
-            .gap_1()
-            .rounded(px(10.))
-            .border_1()
-            .border_dashed()
-            .border_color(p.line)
-            .text_size(px(14.))
-            .text_color(p.ink_faint)
-            .child(div().text_color(p.ink_soft).font_weight(FontWeight::MEDIUM).child(format!("Editor placeholder · {title}")))
-            .child("The block editor for this page arrives in the next phase.")
+    fn editor_slot(&self) -> impl IntoElement {
+        div().w_full().mt_2().children(self.editor.clone())
     }
 
     fn history_panel(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -655,7 +685,7 @@ impl Render for PageView {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .child(v_flex().max_w(px(760.)).mx_auto().px(px(72.)).pt(px(48.)).pb(px(120.)).when(self.page.is_some(), |d| d.child(head).child(self.editor_slot(cx)))),
+                    .child(v_flex().max_w(px(760.)).mx_auto().px(px(72.)).pt(px(48.)).pb(px(120.)).when(self.page.is_some(), |d| d.child(head).child(self.editor_slot()))),
             )
             .when(self.history_open, |d| d.child(self.history_panel(cx)))
             .when(self.share_open, |d| d.child(self.share_panel(cx)))

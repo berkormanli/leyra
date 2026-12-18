@@ -20,10 +20,12 @@ mod api;
 mod app;
 mod connection;
 mod database;
+mod editor;
 mod screens;
 mod selftest;
 mod store;
 mod style;
+mod sync;
 mod ui;
 
 use std::path::PathBuf;

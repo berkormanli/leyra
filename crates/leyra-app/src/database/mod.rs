@@ -28,11 +28,13 @@ use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use leyra_shared::database::{DbEntry, DbProperty, PropertyType, SortDirection, SortRule, TITLE_KEY, ViewConfig, apply_view, coerce_property_value, group_entries, js, value_for_group};
+use leyra_shared::protocol::{AwarenessState, AwarenessUser, ClientMessage, ServerMessage, db_doc_id};
 use leyra_shared::roles::can_edit;
 use serde_json::{Map, Value, json};
 
 use crate::api::{self, ApiError, ApiResult, DatabaseDetail, DbView, FileRecord, Member};
 use crate::style::LookExt as _;
+use crate::sync::TransportEvent;
 use crate::ui::{self, dialog, toast};
 
 pub use automations::AutomationsPanel;
@@ -150,6 +152,12 @@ pub struct DatabaseSurface {
     save_task: Option<Task<()>>,
     refetch_task: Option<Task<()>>,
     _subs: Vec<Subscription>,
+    /// The `db:<id>` sync room (notices, view selection, presence); dropping it disconnects.
+    room: Option<crate::sync::Transport>,
+    _room_task: Option<Task<()>>,
+    own_client_id: Option<String>,
+    /// Awareness states of the other clients in the room, by client id.
+    peer_states: HashMap<String, AwarenessState>,
 }
 
 impl EventEmitter<SurfaceEvent> for DatabaseSurface {}
@@ -242,16 +250,71 @@ impl DatabaseSurface {
             save_task: None,
             refetch_task: None,
             _subs: subs,
+            room: None,
+            _room_task: None,
+            own_client_id: None,
+            peer_states: HashMap::new(),
         };
-        // TODO(merge): subscribe to db room — join `db:<db_id>` (leyra_shared::protocol::db_doc_id)
-        // with the sync client and route its messages here: `doc_changed` → `on_remote_change`,
-        // `view_select` → `on_remote_view_select`, `awareness` → `set_view_peers`; send
-        // `view_select` + awareness `{ viewId, tool: "database" }` on `SurfaceEvent::ViewChanged`.
+        this.join_room(cx);
         this.load_all(window, cx);
         this
     }
 
-    // ---- live updates (wired to the sync room after merge) ---------------------------------
+    // ---- live updates: the `db:<id>` sync room -------------------------------------------------
+
+    /// `transport.connect(handleMessage)`: notices, view selection and presence for this database.
+    fn join_room(&mut self, cx: &mut Context<Self>) {
+        let mut room = crate::sync::connect(&db_doc_id(&self.db_id), cx);
+        self._room_task = Some(crate::sync::listen(&mut room, cx, |this, event, cx| {
+            let TransportEvent::Message(message) = event else { return };
+            match message {
+                ServerMessage::Ready { client_id, .. } => {
+                    this.own_client_id = Some(client_id);
+                    if let Some(view_id) = this.active_view_id.clone() {
+                        this.send_presence(&view_id);
+                    }
+                }
+                ServerMessage::DocChanged { reason, entity_id } => this.on_remote_change(reason.as_deref(), entity_id.as_deref(), cx),
+                ServerMessage::ViewSelect { view_id, actor_name, server_time, .. } => this.on_remote_view_select(actor_name, &view_id, server_time, cx),
+                ServerMessage::Awareness { states, removed } => {
+                    for state in states {
+                        if Some(&state.client_id) != this.own_client_id.as_ref() {
+                            this.peer_states.insert(state.client_id.clone(), state);
+                        }
+                    }
+                    for id in removed.unwrap_or_default() {
+                        this.peer_states.remove(&id);
+                    }
+                    let peers = this
+                        .peer_states
+                        .values()
+                        .filter_map(|s| {
+                            Some(ViewPeer { client_id: s.client_id.clone(), view_id: s.view_id.clone()?, name: s.user.name.clone(), color: s.user.color.clone() })
+                        })
+                        .collect();
+                    this.set_view_peers(peers, cx);
+                }
+                _ => {}
+            }
+        }));
+        self.room = Some(room);
+    }
+
+    /// Our awareness in the room: which view we look at (`tool: "database"`).
+    fn send_presence(&self, view_id: &str) {
+        let Some(room) = &self.room else { return };
+        room.send(&ClientMessage::Awareness {
+            payload: AwarenessState {
+                client_id: self.own_client_id.clone().unwrap_or_default(),
+                user: AwarenessUser { id: String::new(), name: String::new(), color: String::new() },
+                block_id: None,
+                offset: None,
+                tool: Some("database".into()),
+                view_id: Some(view_id.to_string()),
+                updated_at: None,
+            },
+        });
+    }
 
     /// A `doc_changed` notice for this database's room: reload (debounced like the web's 150 ms),
     /// or show that the database is gone.
@@ -268,7 +331,6 @@ impl DatabaseSurface {
     }
 
     /// A `view_select` from someone in the room ("Ada switched to Board · 14:02").
-    #[allow(dead_code)] // wired to the room after merge (exercised by the self-test)
     pub fn on_remote_view_select(&mut self, actor_name: Option<String>, view_id: &str, server_time_ms: i64, cx: &mut Context<Self>) {
         if let Some(view) = self.views().iter().find(|v| v.id == view_id) {
             self.last_view_change = Some((actor_name, view.name.clone(), server_time_ms));
@@ -277,7 +339,10 @@ impl DatabaseSurface {
     }
 
     /// Who else is looking at which view (awareness states of the room, without our own).
-    #[allow(dead_code)] // wired to the room after merge
+    pub fn view_peers(&self) -> &[ViewPeer] {
+        &self.view_peers
+    }
+
     pub fn set_view_peers(&mut self, peers: Vec<ViewPeer>, cx: &mut Context<Self>) {
         self.view_peers = peers;
         cx.notify();
@@ -450,6 +515,10 @@ impl DatabaseSurface {
         self.refresh_rows();
         self.sync_filter_inputs(cx);
         cx.emit(SurfaceEvent::ViewChanged(view_id.to_string()));
+        if let Some(room) = &self.room {
+            room.send(&ClientMessage::ViewSelect { view_id: view_id.to_string(), actor_id: None });
+        }
+        self.send_presence(view_id);
         save_view_pref(&self.db_id, view_id, cx);
         let (db, view) = (self.db_id.clone(), view_id.to_string());
         ui::spawn_api(cx, move |c| api::select_view(c, &db, &view), |_: &mut Self, _, _| {});
