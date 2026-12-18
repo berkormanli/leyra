@@ -2,7 +2,7 @@
 # reference until the Rust version reaches parity.
 [workspace]
 resolver = "2"
-members = ["crates/leyra-shared", "crates/leyra-server"]
+members = ["crates/leyra-shared", "crates/leyra-server", "crates/leyra-app"]
 exclude = ["spike"]
 
 [workspace.package]
