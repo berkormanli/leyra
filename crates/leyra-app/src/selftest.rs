@@ -11,8 +11,11 @@ use std::time::{Duration, Instant};
 use gpui_kit::*;
 use serde_json::{Value, json};
 
+use leyra_shared::database::TITLE_KEY;
+
 use crate::api;
 use crate::app::{LeyraApp, Screen, Status, WsView};
+use crate::database::{DatabaseSurface, Place, SurfaceOptions};
 use crate::screens::login::Mode as LoginMode;
 use crate::screens::settings::Tab;
 use crate::screens::workspace::Content;
@@ -296,17 +299,379 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
             }
         });
 
-        // 9. Back to the page and idle there (memory is measured on this view with --stay).
-        act!(|app: &mut LeyraApp, window, cx| {
-            let id = workspace_id(app, cx);
-            let page = match &app.screen {
-                Screen::Workspace(ws) => ws.read(cx).pages().first().map(|p| p.id.clone()),
-                _ => None,
-            };
-            if let Some(page) = page {
-                app.navigate(crate::app::Route::Workspace { id, view: WsView::Page(page) }, window, cx);
+        // 9. Databases: create one, properties of several types, entries edited through the cell
+        //    editors, filter/sort, board (move a card), gallery, an automation, live-update hook.
+        act!(|app: &mut LeyraApp, _, cx| {
+            if let Screen::Workspace(ws) = &app.screen {
+                ws.update(cx, |ws, cx| ws.create_database(cx));
             }
         });
+        exec.timer(Duration::from_millis(200)).await;
+        act!(|app: &mut LeyraApp, window, cx| {
+            if let Some(input) = app.dialog.as_ref().and_then(|d| d.input.clone()) {
+                ui::set_value(&input, "Selftest tasks", window, cx);
+                app.close_dialog(true, window, cx);
+            }
+        });
+        expect!("create database opens it with a default Table view", 15, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
+            let views: Vec<String> = s.views().iter().map(|v| format!("{}:{}", v.name, v.kind)).collect();
+            let name = s.detail.as_ref().map(|d| d.database.name.clone()).unwrap_or_default();
+            (!s.loading && name == "Selftest tasks" && views == ["Table:table"], format!("{name} {views:?}"))
+        }));
+        for (name, kind) in [("Status", "select"), ("Points", "number"), ("Due", "date"), ("Done", "checkbox"), ("Link", "url"), ("Owner", "user"), ("Related", "relation"), ("Tags", "multi_select")] {
+            act!(move |app: &mut LeyraApp, window, cx| with_db(app, cx, |s, cx| {
+                s.open_add_property(Place::Table, window, cx);
+                ui::set_value(&s.new_prop_name, name, window, cx);
+                s.new_prop_type = kind.into();
+                s.create_property(cx);
+            }));
+            expect!(format!("add property {name} ({kind})"), 10, move |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
+                (s.properties().iter().any(|p| p.name == name && p.kind.as_str() == kind), format!("{} properties", s.properties().len()))
+            }));
+        }
+        for _ in 0..3 {
+            act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| s.add_entry(Default::default(), cx)));
+            exec.timer(Duration::from_millis(150)).await;
+        }
+        expect!("New adds entries and opens the last one in the drawer", 10, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
+            (s.entries.len() == 3 && s.rows.len() == 3 && s.open_entry_id.as_deref() == s.entries.last().map(|e| e.id.as_str()), format!("{} entries, open {:?}", s.entries.len(), s.open_entry_id))
+        }));
+        shot!("db-drawer");
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| s.close_entry(cx)));
+
+        // Cell editors, like clicking a cell, typing and pressing Enter.
+        let edits: Vec<(usize, &str, &str)> = vec![
+            (0, TITLE_KEY, "Write the spec"),
+            (1, TITLE_KEY, "Build it"),
+            (2, TITLE_KEY, "Ship it"),
+            (0, "Points", "8"),
+            (1, "Points", "3"),
+            (2, "Points", "5"),
+            (1, "Points", "lots"),
+            (0, "Due", "2027-03-09"),
+            (0, "Link", "HTTPS://Example.com"),
+        ];
+        for (row, prop, text) in edits {
+            act!(move |app: &mut LeyraApp, window, cx| with_db(app, cx, |s, cx| {
+                let entry = s.entries[row].id.clone();
+                let prop_id = if prop == TITLE_KEY { TITLE_KEY.to_string() } else { prop_id(s, prop) };
+                s.start_edit(Place::Table, &entry, &prop_id, window, cx);
+                ui::set_value(&s.cell_input, text, window, cx);
+                s.commit_edit(cx);
+            }));
+            exec.timer(Duration::from_millis(120)).await;
+        }
+        // Select / multi-select pickers: type a new option and press Enter (creates and picks it).
+        for (row, prop, text) in [(0usize, "Status", "Todo"), (1, "Status", "Done"), (2, "Status", "Todo"), (0, "Tags", "docs"), (0, "Tags", "urgent")] {
+            act!(move |app: &mut LeyraApp, window, cx| with_db(app, cx, |s, cx| {
+                let entry = s.entries[row].id.clone();
+                let prop_id = prop_id(s, prop);
+                s.start_edit(Place::Table, &entry, &prop_id, window, cx);
+                ui::set_value(&s.option_query, text, window, cx);
+                s.create_option_from_query(window, cx);
+            }));
+            exec.timer(Duration::from_millis(400)).await;
+        }
+        act!(|app: &mut LeyraApp, window, cx| {
+            let me = app.session.user.as_ref().map(|u| u.id.clone()).unwrap_or_default();
+            with_db(app, cx, |s, cx| {
+                s.cancel_edit(cx);
+                let (e0, e1) = (s.entries[0].id.clone(), s.entries[1].id.clone());
+                // checkbox click
+                let done = prop_id(s, "Done");
+                s.commit_value(&e0, &done, serde_json::Value::Bool(true), cx);
+                // person picker
+                let owner = prop_id(s, "Owner");
+                s.start_edit(Place::Table, &e0, &owner, window, cx);
+                let editing = s.editing.clone().unwrap();
+                s.toggle_option(&editing, &me, cx);
+                // relation picker (to this database)
+                let related = prop_id(s, "Related");
+                s.start_edit(Place::Table, &e0, &related, window, cx);
+                let editing = s.editing.clone().unwrap();
+                s.toggle_option(&editing, &e1, cx);
+                s.cancel_edit(cx);
+            });
+        });
+        expect!("cell editors save every type (validated like the server)", 10, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
+            let v = |row: usize, name: &str| s.entries[row].values.get(&prop_id(s, name)).cloned().unwrap_or_default();
+            let option_name = |row: usize, name: &str| {
+                let id = v(row, name);
+                s.property(&prop_id(s, name)).and_then(|p| p.config.options().iter().find(|o| Some(o.id.as_str()) == id.as_str()).map(|o| o.name.clone())).unwrap_or_default()
+            };
+            let titles: Vec<&str> = s.entries.iter().map(|e| e.title.as_str()).collect();
+            let ok = titles == ["Write the spec", "Build it", "Ship it"]
+                && v(0, "Points") == json!(8)
+                && v(1, "Points") == json!(3)
+                && v(0, "Due") == json!("2027-03-09")
+                && v(0, "Link") == json!("https://example.com/")
+                && v(0, "Done") == json!(true)
+                && option_name(0, "Status") == "Todo"
+                && option_name(1, "Status") == "Done"
+                && v(0, "Tags").as_array().is_some_and(|a| a.len() == 2)
+                && v(0, "Owner").as_str().is_some_and(|o| !o.is_empty())
+                && v(0, "Related") == json!([s.entries[1].id]);
+            (ok, format!("{titles:?} points {} {} due {} link {} status {} tags {} owner {} related {}", v(0, "Points"), v(1, "Points"), v(0, "Due"), v(0, "Link"), option_name(0, "Status"), v(0, "Tags"), v(0, "Owner"), v(0, "Related")))
+        }));
+        expect!("the values are on the server too", 10, |app: &mut LeyraApp, _, cx| {
+            let (api, db) = match db_surface(app, cx) {
+                Some(s) => (ui::client(cx), s.read(cx).db_id.clone()),
+                None => return (false, "no database".into()),
+            };
+            let entries = api::entries(&api, &db, None, None).unwrap_or_default();
+            let points: Vec<String> = entries.iter().map(|e| e.values.values().map(|v| v.to_string()).collect::<Vec<_>>().join("|")).collect();
+            (entries.len() == 3 && entries[0].values.values().any(|v| v == &json!(8)) && entries[1].values.values().any(|v| v == &json!(3)), format!("{points:?}"))
+        });
+        shot!("db-table");
+        act!(|app: &mut LeyraApp, window, cx| with_db(app, cx, |s, cx| {
+            let (e1, status) = (s.entries[1].id.clone(), prop_id(s, "Status"));
+            s.start_edit(Place::Table, &e1, &status, window, cx);
+        }));
+        shot!("db-picker");
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| {
+            s.cancel_edit(cx);
+            s.menu = Some(crate::database::Menu::Header(Some(prop_id(s, "Status"))));
+            cx.notify();
+        }));
+        shot!("db-menu");
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| {
+            s.menu = None;
+            cx.notify();
+        }));
+
+        // Drawer: edit the title of an entry.
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| {
+            let id = s.entries[2].id.clone();
+            s.open_entry(&id, cx);
+        }));
+        exec.timer(Duration::from_millis(200)).await;
+        act!(|app: &mut LeyraApp, window, cx| with_db(app, cx, |s, cx| {
+            s.entry_title.update(cx, |t, cx| t.replace_all("Ship it today", window, cx));
+            s.commit_drawer_title(cx);
+            s.close_entry(cx);
+        }));
+        expect!("the drawer renames the entry", 10, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| (s.entries[2].title == "Ship it today", s.entries[2].title.clone())));
+
+        // Filter and sort (persisted to the view after the debounce).
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| {
+            s.show_settings = true;
+            s.add_filter(cx);
+            let status = prop_id(s, "Status");
+            let todo = s.property(&status).and_then(|p| p.config.options().iter().find(|o| o.name == "Todo").map(|o| o.id.clone())).unwrap_or_default();
+            s.update_filter(0, |r| r.property_id = status, cx);
+            s.update_filter(0, |r| r.op = "equals".into(), cx);
+            s.update_filter(0, |r| r.value = Some(serde_json::Value::String(todo)), cx);
+            let points = prop_id(s, "Points");
+            s.sort_by(&points, leyra_shared::database::SortDirection::Desc, cx);
+        }));
+        expect!("filter Status is Todo and sort Points descending", 5, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
+            let titles: Vec<String> = s.row_entries().map(|e| e.title.clone()).collect();
+            (titles == ["Write the spec", "Ship it today"], format!("{titles:?}"))
+        }));
+        shot!("db-filter");
+        expect!("the view config is saved on the server", 10, |app: &mut LeyraApp, _, cx| {
+            let Some(s) = db_surface(app, cx) else { return (false, String::new()) };
+            let db = s.read(cx).db_id.clone();
+            let views = api::views(&ui::client(cx), &db).map(|v| v.views).unwrap_or_default();
+            let c = views.first().map(|v| v.config.clone()).unwrap_or_default();
+            (c.filters.as_ref().is_some_and(|f| f.len() == 1 && f[0].op == "equals") && c.sorts.as_ref().is_some_and(|s| s.len() == 1), format!("{:?} {:?}", c.filters, c.sorts))
+        });
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| {
+            s.remove_filter(0, cx);
+            s.show_settings = false;
+        }));
+        expect!("removing the filter shows every entry", 5, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| (s.rows.len() == 3, format!("{} rows", s.rows.len()))));
+
+        // Board: grouped by Status; drag a card to Done.
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| s.add_view("board", cx)));
+        expect!("a Board view groups by Status", 10, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
+            let kind = s.active_view().map(|v| v.kind.clone()).unwrap_or_default();
+            let group = s.group_prop().map(|g| g.name.clone()).unwrap_or_default();
+            (kind == "board" && group == "Status" && s.views().len() == 2, format!("{kind} by {group}"))
+        }));
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| {
+            let status = prop_id(s, "Status");
+            let done = s.property(&status).and_then(|p| p.config.options().iter().find(|o| o.name == "Done").map(|o| o.id.clone())).unwrap_or_default();
+            let id = s.entries[2].id.clone();
+            s.move_card(&id, &done, cx);
+        }));
+        expect!("moving a card to Done sets its Status", 10, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
+            let status = prop_id(s, "Status");
+            let done = s.property(&status).and_then(|p| p.config.options().iter().find(|o| o.name == "Done").map(|o| o.id.clone())).unwrap_or_default();
+            let v = s.entries[2].values.get(&status).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+            (v == done, v)
+        }));
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| {
+            // drop "Ship it today" before "Build it" (same column): reorders
+            let (a, b) = (s.entries[2].id.clone(), s.entries[1].id.clone());
+            let key = s.entries[1].values.get(&prop_id(s, "Status")).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+            s.reorder_card(&a, &b, &key, cx);
+        }));
+        expect!("dropping a card on another puts it before that card", 10, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
+            let titles: Vec<String> = s.entries.iter().map(|e| e.title.clone()).collect();
+            (titles == ["Write the spec", "Ship it today", "Build it"], format!("{titles:?}"))
+        }));
+        shot!("db-board");
+
+        // Gallery.
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| s.add_view("gallery", cx)));
+        expect!("a Gallery view shows every entry as a card", 10, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
+            let kind = s.active_view().map(|v| v.kind.clone()).unwrap_or_default();
+            (kind == "gallery" && s.rows.len() == 3 && s.views().len() == 3, format!("{kind}, {} cards", s.rows.len()))
+        }));
+        shot!("db-gallery");
+        // The embeddable component (a page's database block): same database, inline, a given view.
+        let embed = this
+            .update_in(cx, |app, window, cx| {
+                let s = db_surface(app, cx)?;
+                let (db, ws, board) = {
+                    let s = s.read(cx);
+                    (s.db_id.clone(), s.workspace_id.clone(), s.views().get(1).map(|v| v.id.clone()))
+                };
+                let options = SurfaceOptions { inline: true, initial_view_id: board, initial_entry_id: None };
+                Some(cx.new(|cx| DatabaseSurface::new(db, ws, options, window, cx)))
+            })
+            .ok()
+            .flatten();
+        expect!("the embeddable surface loads a given view inline", 10, |_: &mut LeyraApp, _, cx| match &embed {
+            Some(e) => {
+                let e = e.read(cx);
+                let kind = e.active_view().map(|v| v.kind.clone()).unwrap_or_default();
+                (!e.loading && e.inline && kind == "board" && e.rows.len() == 3, format!("{kind}, {} rows", e.rows.len()))
+            }
+            None => (false, "no surface".into()),
+        });
+        expect!("the selected view is remembered on the server", 10, |app: &mut LeyraApp, _, cx| {
+            let Some(s) = db_surface(app, cx) else { return (false, String::new()) };
+            let (db, active) = (s.read(cx).db_id.clone(), s.read(cx).active_view_id.clone());
+            let preferred = api::database(&ui::client(cx), &db).ok().and_then(|d| d.preferred_view_id);
+            (preferred.is_some() && preferred == active, format!("{preferred:?}"))
+        });
+
+        // Property management: rename (prompt), reorder, change type (confirm), delete (confirm).
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| {
+            let first = s.views()[0].id.clone();
+            s.select_view(&first, cx);
+            let id = prop_id(s, "Points");
+            s.rename_property(&id, cx);
+        }));
+        exec.timer(Duration::from_millis(200)).await;
+        act!(|app: &mut LeyraApp, window, cx| {
+            if let Some(input) = app.dialog.as_ref().and_then(|d| d.input.clone()) {
+                ui::set_value(&input, "Estimate", window, cx);
+                app.close_dialog(true, window, cx);
+            }
+        });
+        expect!("rename a property", 10, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| (s.properties().iter().any(|p| p.name == "Estimate"), String::new())));
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| {
+            let (tags, status) = (prop_id(s, "Tags"), prop_id(s, "Status"));
+            s.move_property(&tags, Some(&status), cx);
+        }));
+        expect!("drag a column before another reorders the properties", 10, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
+            let names: Vec<String> = s.properties().iter().map(|p| p.name.clone()).collect();
+            (names.first().map(String::as_str) == Some("Tags"), format!("{names:?}"))
+        }));
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| {
+            let id = prop_id(s, "Link");
+            s.change_property_type(&id, "text", cx);
+        }));
+        exec.timer(Duration::from_millis(200)).await;
+        act!(|app: &mut LeyraApp, window, cx| app.close_dialog(true, window, cx));
+        expect!("change a property's type (values cleared)", 10, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
+            let link = s.properties().iter().find(|p| p.name == "Link");
+            let ok = link.is_some_and(|p| p.kind.as_str() == "text") && s.entries[0].values.get(&prop_id(s, "Link")).is_none_or(|v| v.is_null());
+            (ok, format!("{:?}", link.map(|p| p.kind)))
+        }));
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| {
+            let id = prop_id(s, "Link");
+            s.delete_property(&id, cx);
+        }));
+        exec.timer(Duration::from_millis(200)).await;
+        act!(|app: &mut LeyraApp, window, cx| app.close_dialog(true, window, cx));
+        expect!("delete a property", 10, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| (!s.properties().iter().any(|p| p.name == "Link"), format!("{} properties", s.properties().len()))));
+
+        // Automations: "when an entry is created, set Status to Todo".
+        act!(|app: &mut LeyraApp, window, cx| with_db(app, cx, |s, cx| s.open_automations(window, cx)));
+        exec.timer(Duration::from_millis(300)).await;
+        act!(|app: &mut LeyraApp, window, cx| with_db(app, cx, |s, cx| {
+            let status = prop_id(s, "Status");
+            if let Some(panel) = s.automations.clone() {
+                panel.update(cx, |a, cx| {
+                    a.creating = true;
+                    ui::set_value(&a.name, "Default status", window, cx);
+                    a.event = "entry.created".into();
+                    a.action_type = "set_property".into();
+                    a.action_prop = status;
+                    ui::set_value(&a.action_value, "Todo", window, cx);
+                    a.create(window, cx);
+                });
+            }
+        }));
+        expect!("create an automation", 10, |app: &mut LeyraApp, _, cx| db_check_cx(app, cx, |s, cx| {
+            let list: Vec<String> = s.automations.as_ref().map(|a| a.read(cx).automations.iter().map(|a| format!("{} {}", a.name, a.enabled)).collect()).unwrap_or_default();
+            (list == ["Default status true"], format!("{list:?}"))
+        }));
+        shot!("db-automations");
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| {
+            s.close_automations(cx);
+            s.add_entry(Default::default(), cx);
+        }));
+        exec.timer(Duration::from_millis(500)).await;
+        // Another client's change arrives as a `doc_changed` notice: the hook reloads.
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| s.on_remote_change(Some("entry"), None, cx)));
+        expect!("the automation sets Status on a new entry (seen after a remote-change reload)", 15, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
+            let status = prop_id(s, "Status");
+            let todo = s.property(&status).and_then(|p| p.config.options().iter().find(|o| o.name == "Todo").map(|o| o.id.clone()));
+            let last = s.entries.last().and_then(|e| e.values.get(&status)).and_then(|v| v.as_str()).map(str::to_string);
+            (s.entries.len() == 4 && last.is_some() && last == todo, format!("{} entries, last status {last:?}", s.entries.len()))
+        }));
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| {
+            let view = s.views()[1].id.clone();
+            s.on_remote_view_select(Some("Ada".into()), &view, 1_700_000_000_000, cx);
+        }));
+        expect!("a remote view_select shows who switched view", 5, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
+            let seen = s.last_view_change.as_ref().is_some_and(|(actor, view, _)| actor.as_deref() == Some("Ada") && view == "Board");
+            (seen, format!("{:?}", s.last_view_change))
+        }));
+        act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| {
+            let id = s.entries.last().map(|e| e.id.clone()).unwrap_or_default();
+            s.delete_entry(&id, cx);
+        }));
+        expect!("delete an entry", 10, |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| (s.entries.len() == 3, format!("{} entries", s.entries.len()))));
+
+        // Optional: a big database for the memory measurement (LEYRA_SELFTEST_DB_ROWS=1000).
+        let big: usize = std::env::var("LEYRA_SELFTEST_DB_ROWS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let mut big_db: Option<String> = None;
+        if big > 0 {
+            let ctx = this.update(cx, |app, cx| (ui::client(cx), workspace_id(app, cx))).ok();
+            if let Some((api, ws)) = ctx {
+                let started_seed = Instant::now();
+                big_db = exec.spawn(async move { seed_big_database(&api, &ws, big).ok() }).await;
+                println!("seeded {big} entries in {:.1}s", started_seed.elapsed().as_secs_f32());
+            }
+        }
+
+        // 10. Back to the page (or the big database) and idle there (memory is measured on this
+        //     view with --stay).
+
+        let target = big_db.clone();
+        act!(move |app: &mut LeyraApp, window, cx| {
+            let id = workspace_id(app, cx);
+            let view = match (&target, &app.screen) {
+                (Some(db), _) => Some(WsView::Database(db.clone())),
+                (None, Screen::Workspace(ws)) => ws.read(cx).pages().first().map(|p| WsView::Page(p.id.clone())),
+                _ => None,
+            };
+            if let Some(view) = view {
+                app.navigate(crate::app::Route::Workspace { id, view }, window, cx);
+            }
+        });
+        if big_db.is_some() {
+            expect!(format!("a {big}-entry database opens in table view"), 60, move |app: &mut LeyraApp, _, cx| db_check(app, cx, |s| {
+                let kind = s.active_view().map(|v| v.kind.clone()).unwrap_or_default();
+                (s.rows.len() == big && kind == "table", format!("{} rows, {kind}", s.rows.len()))
+            }));
+        }
         exec.timer(Duration::from_millis(500)).await;
 
         let passed = checks.iter().filter(|c| c["ok"] == true).count();
@@ -345,4 +710,66 @@ fn with_settings(app: &LeyraApp, cx: &mut App, f: impl FnOnce(&mut crate::screen
     if let Some(s) = content {
         s.update(cx, f);
     }
+}
+
+fn db_surface(app: &LeyraApp, cx: &App) -> Option<Entity<DatabaseSurface>> {
+    let Screen::Workspace(ws) = &app.screen else { return None };
+    match &ws.read(cx).content {
+        Content::Database(d) => Some(d.read(cx).surface.clone()),
+        _ => None,
+    }
+}
+
+fn db_check(app: &LeyraApp, cx: &App, f: impl FnOnce(&DatabaseSurface) -> (bool, String)) -> (bool, String) {
+    match db_surface(app, cx) {
+        Some(s) => f(s.read(cx)),
+        None => (false, "not a database".into()),
+    }
+}
+
+fn db_check_cx(app: &LeyraApp, cx: &App, f: impl FnOnce(&DatabaseSurface, &App) -> (bool, String)) -> (bool, String) {
+    match db_surface(app, cx) {
+        Some(s) => f(s.read(cx), cx),
+        None => (false, "not a database".into()),
+    }
+}
+
+fn with_db(app: &LeyraApp, cx: &mut App, f: impl FnOnce(&mut DatabaseSurface, &mut Context<DatabaseSurface>)) {
+    if let Some(s) = db_surface(app, cx) {
+        s.update(cx, f);
+    }
+}
+
+fn prop_id(s: &DatabaseSurface, name: &str) -> String {
+    s.properties().iter().find(|p| p.name == name).map(|p| p.id.clone()).unwrap_or_default()
+}
+
+/// A database with `rows` entries of five property types, made over the API.
+fn seed_big_database(api: &api::Client, workspace_id: &str, rows: usize) -> api::ApiResult<String> {
+    let db = api::create_database(api, workspace_id, "Load test")?;
+    let statuses = ["Backlog", "Todo", "In progress", "Review", "Done"];
+    let options: Vec<Value> = statuses.iter().enumerate().map(|(i, s)| json!({ "id": format!("s{i}"), "name": s, "color": crate::database::model::OPTION_COLORS[i] })).collect();
+    let status = api::add_property(api, &db.id, "Status", "select", json!({ "options": options }))?;
+    let points = api::add_property(api, &db.id, "Points", "number", json!({}))?;
+    let due = api::add_property(api, &db.id, "Due", "date", json!({}))?;
+    let done = api::add_property(api, &db.id, "Done", "checkbox", json!({}))?;
+    let owner = api::add_property(api, &db.id, "Owner", "text", json!({}))?;
+    let words = ["sync", "offline", "search", "files", "views", "mcp"];
+    let people = ["Berk", "Ada", "Linus", "Grace", "Ken", "Barbara"];
+    let mut seed: u64 = 0x5eed;
+    for i in 0..rows {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        let r = seed;
+        let mut values = serde_json::Map::new();
+        values.insert(status.id.clone(), json!(format!("s{}", (r >> 8) % 5)));
+        values.insert(points.id.clone(), json!((r >> 16) % 13));
+        values.insert(due.id.clone(), json!(format!("2027-{:02}-{:02}", (r >> 40) % 12 + 1, (r >> 48) % 28 + 1)));
+        values.insert(done.id.clone(), json!((r >> 56) % 3 == 0));
+        values.insert(owner.id.clone(), json!(people[((r >> 32) % 6) as usize]));
+        let title = format!("Entry {} — {}", i + 1, words[(r % 6) as usize]);
+        api::add_entry(api, &db.id, Some(&title), values)?;
+    }
+    Ok(db.id)
 }

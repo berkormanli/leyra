@@ -169,7 +169,7 @@ impl WorkspaceView {
         let ws = self.workspace.as_ref().map(|w| w.name.clone()).unwrap_or_default();
         match &self.content {
             Content::Page(p) => format!("{} · Leyra", p.read(cx).display_title_or_untitled()),
-            Content::Database(d) => format!("{} · Leyra", d.read(cx).title()),
+            Content::Database(d) => format!("{} · Leyra", d.read(cx).title(cx)),
             Content::Settings(_) => format!("Settings · {ws}"),
             _ => format!("{ws} · Leyra"),
         }

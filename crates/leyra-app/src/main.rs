@@ -10,8 +10,8 @@
 //! - `style`      Leyra's palette mapped onto the kit theme (from the spike)
 //! - `ui`         shared controls, toasts, confirm/prompt dialogs, the API runner
 //! - `app`        root view: routes, session (stores/session.ts), overlays
-//! - `screens`    one module per route/component; PHASE 2 slots: `page::editor_slot`,
-//!                `database::surface_slot`
+//! - `screens`    one module per route/component; PHASE 2 slot: `page::editor_slot`
+//! - `database`   the database surface (table/board/gallery, cell editors, automations)
 //! - `selftest`   in-app driver for `--selftest` (no OS input, no focus stealing)
 
 // The full TS client surface; the editor/database phase uses the calls not wired yet.
@@ -19,6 +19,7 @@
 mod api;
 mod app;
 mod connection;
+mod database;
 mod screens;
 mod selftest;
 mod store;

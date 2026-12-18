@@ -2,6 +2,8 @@
 //! Same JSON keys as the TS client (camelCase). Fields the app does not read are still kept so the
 //! editor/database phase can use them.
 
+use leyra_shared::automations::{AutomationAction, AutomationTrigger};
+use leyra_shared::database::{DbProperty, ViewConfig};
 use leyra_shared::roles::Role;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -99,8 +101,7 @@ pub struct Database {
     pub created_at: String,
 }
 
-/// `GET /databases/:id`: the database plus role, properties and views. Properties and views stay
-/// raw JSON until the database phase ports `DbProperty`/`ViewConfig`.
+/// `GET /databases/:id`: the database plus role, properties and views.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DatabaseDetail {
@@ -108,11 +109,81 @@ pub struct DatabaseDetail {
     pub database: Database,
     pub role: Role,
     #[serde(default)]
-    pub properties: Vec<Value>,
+    pub properties: Vec<DbProperty>,
     #[serde(default)]
-    pub views: Vec<Value>,
+    pub views: Vec<DbView>,
     #[serde(default)]
     pub preferred_view_id: Option<String>,
+}
+
+fn lenient_view_config<'de, D: Deserializer<'de>>(d: D) -> Result<ViewConfig, D::Error> {
+    Ok(ViewConfig::from_value(&Value::deserialize(d)?))
+}
+
+/// A saved view (`DbView` in api/types.ts). `kind` is "table" | "board" | "gallery".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbView {
+    pub id: String,
+    #[serde(default)]
+    pub db_id: String,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default, deserialize_with = "lenient_view_config")]
+    pub config: ViewConfig,
+    #[serde(default, deserialize_with = "lenient_string")]
+    pub position: String,
+}
+
+/// `GET /databases/:id/views`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbViews {
+    pub views: Vec<DbView>,
+    #[serde(default)]
+    pub preferred_view_id: Option<String>,
+}
+
+fn lenient_trigger<'de, D: Deserializer<'de>>(d: D) -> Result<AutomationTrigger, D::Error> {
+    Ok(AutomationTrigger::from_value(&Value::deserialize(d)?))
+}
+
+fn lenient_actions<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<AutomationAction>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::Array(items) => items.iter().filter_map(AutomationAction::from_value).collect(),
+        _ => vec![],
+    })
+}
+
+/// `Automation` in api/index.ts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Automation {
+    pub id: String,
+    #[serde(default)]
+    pub db_id: String,
+    pub name: String,
+    pub enabled: bool,
+    #[serde(deserialize_with = "lenient_trigger")]
+    pub trigger: AutomationTrigger,
+    #[serde(default, deserialize_with = "lenient_actions")]
+    pub actions: Vec<AutomationAction>,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+/// `AutomationRun` in api/index.ts. `status` is "success" | "error" | "skipped".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRun {
+    pub id: String,
+    #[serde(default)]
+    pub entry_id: Option<String>,
+    pub status: String,
+    #[serde(default)]
+    pub error: Option<String>,
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -4,7 +4,9 @@
 pub mod client;
 pub mod types;
 
-use serde_json::{Value, json};
+use leyra_shared::automations::{AutomationAction, AutomationTrigger};
+use leyra_shared::database::{DbEntry, DbProperty, ViewConfig};
+use serde_json::{Map, Value, json};
 
 pub use client::{ApiError, ApiResult, Client, NO_REFRESH, Refresh};
 pub use types::*;
@@ -192,7 +194,7 @@ pub fn revoke_page(c: &Client, id: &str, user_id: &str) -> ApiResult<Value> {
     c.del(&format!("/api/v1/pages/{id}/permissions/{user_id}"))
 }
 
-// ---- databases (the views themselves come with the database phase) -------------------------
+// ---- databases -----------------------------------------------------------------------------
 
 pub fn databases(c: &Client, workspace_id: &str) -> ApiResult<Vec<Database>> {
     c.get(&format!("/api/v1/databases{}", q(&[("workspaceId", Some(workspace_id))])))
@@ -208,6 +210,77 @@ pub fn update_database(c: &Client, id: &str, body: Value) -> ApiResult<Database>
 }
 pub fn remove_database(c: &Client, id: &str) -> ApiResult<Value> {
     c.del(&format!("/api/v1/databases/{id}"))
+}
+
+/// `GET /databases/:id/entries` (optionally applying a saved view or an ad-hoc config on the server).
+pub fn entries(c: &Client, id: &str, view_id: Option<&str>, config: Option<&ViewConfig>) -> ApiResult<Vec<DbEntry>> {
+    let config = config.and_then(|c| serde_json::to_string(c).ok());
+    c.get(&format!("/api/v1/databases/{id}/entries{}", q(&[("viewId", view_id), ("config", config.as_deref())])))
+}
+/// `title` and/or `values` (a JSON object keyed by property id).
+pub fn add_entry(c: &Client, id: &str, title: Option<&str>, values: Map<String, Value>) -> ApiResult<DbEntry> {
+    let mut body = json!({ "values": values });
+    if let Some(t) = title {
+        body["title"] = json!(t);
+    }
+    c.post(&format!("/api/v1/databases/{id}/entries"), body)
+}
+/// `PATCH` with any of `title`, `values`, `position`.
+pub fn update_entry(c: &Client, id: &str, entry_id: &str, body: Value) -> ApiResult<DbEntry> {
+    c.patch(&format!("/api/v1/databases/{id}/entries/{entry_id}"), body)
+}
+pub fn remove_entry(c: &Client, id: &str, entry_id: &str) -> ApiResult<Value> {
+    c.del(&format!("/api/v1/databases/{id}/entries/{entry_id}"))
+}
+pub fn add_property(c: &Client, id: &str, name: &str, kind: &str, config: Value) -> ApiResult<DbProperty> {
+    c.post(&format!("/api/v1/databases/{id}/properties"), json!({ "name": name, "type": kind, "config": config }))
+}
+/// `PATCH` with any of `name`, `type`, `config`, `position`.
+pub fn update_property(c: &Client, id: &str, property_id: &str, body: Value) -> ApiResult<DbProperty> {
+    c.patch(&format!("/api/v1/databases/{id}/properties/{property_id}"), body)
+}
+pub fn remove_property(c: &Client, id: &str, property_id: &str) -> ApiResult<Value> {
+    c.del(&format!("/api/v1/databases/{id}/properties/{property_id}"))
+}
+pub fn views(c: &Client, id: &str) -> ApiResult<DbViews> {
+    c.get(&format!("/api/v1/databases/{id}/views"))
+}
+pub fn save_view(c: &Client, id: &str, name: &str, kind: &str, config: &ViewConfig) -> ApiResult<DbView> {
+    c.post(&format!("/api/v1/databases/{id}/views"), json!({ "name": name, "type": kind, "config": config }))
+}
+/// `PATCH` with any of `name`, `type`, `config`.
+pub fn update_view(c: &Client, id: &str, view_id: &str, body: Value) -> ApiResult<DbView> {
+    c.patch(&format!("/api/v1/databases/{id}/views/{view_id}"), body)
+}
+pub fn remove_view(c: &Client, id: &str, view_id: &str) -> ApiResult<Value> {
+    c.del(&format!("/api/v1/databases/{id}/views/{view_id}"))
+}
+/// Remembers the user's preferred view of this database.
+pub fn select_view(c: &Client, id: &str, view_id: &str) -> ApiResult<Value> {
+    c.request("POST", &format!("/api/v1/databases/{id}/views/{view_id}/select"), None, Default::default())
+}
+
+// ---- automations ---------------------------------------------------------------------------
+
+pub fn automations(c: &Client, db_id: &str) -> ApiResult<Vec<Automation>> {
+    c.get(&format!("/api/v1/databases/{db_id}/automations"))
+}
+pub fn create_automation(c: &Client, db_id: &str, name: &str, trigger: &AutomationTrigger, actions: &[AutomationAction], enabled: Option<bool>) -> ApiResult<Automation> {
+    let mut body = json!({ "name": name, "trigger": trigger, "actions": actions });
+    if let Some(e) = enabled {
+        body["enabled"] = json!(e);
+    }
+    c.post(&format!("/api/v1/databases/{db_id}/automations"), body)
+}
+/// `PATCH` with any of `name`, `enabled`, `trigger`, `actions`.
+pub fn update_automation(c: &Client, id: &str, body: Value) -> ApiResult<Automation> {
+    c.patch(&format!("/api/v1/automations/{id}"), body)
+}
+pub fn remove_automation(c: &Client, id: &str) -> ApiResult<Value> {
+    c.del(&format!("/api/v1/automations/{id}"))
+}
+pub fn automation_runs(c: &Client, id: &str) -> ApiResult<Vec<AutomationRun>> {
+    c.get(&format!("/api/v1/automations/{id}/runs"))
 }
 
 // ---- plugins -------------------------------------------------------------------------------

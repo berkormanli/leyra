@@ -1,7 +1,8 @@
 //! What the web app keeps in localStorage and IndexedDB, as small JSON files:
 //!
 //! - `Prefs` (`prefs.json`): appearance, last workspace per server (`leyra:lastWorkspace`) and the
-//!   expanded pages of each workspace tree (`leyra:tree:<id>`).
+//!   expanded pages of each workspace tree (`leyra:tree:<id>`), the last view of each database
+//!   (IndexedDB `viewState` in the web app).
 //! - `Cache` (`cache/<server>.json`): port of `withOfflineCache`, network first with the last good
 //!   response as the fallback when the server is unreachable.
 
@@ -27,6 +28,9 @@ pub struct Prefs {
     /// workspace id → expanded page ids
     #[serde(default)]
     pub tree: BTreeMap<String, BTreeMap<String, bool>>,
+    /// database id → last selected view (`saveViewState(dbId, { viewId })`)
+    #[serde(default)]
+    pub db_views: BTreeMap<String, String>,
     #[serde(skip)]
     path: Option<PathBuf>,
 }
