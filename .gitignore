@@ -15,3 +15,4 @@ packages/db/drizzle
 apps/backend/web/
 # Rust
 /target
+/.claude/worktrees/
