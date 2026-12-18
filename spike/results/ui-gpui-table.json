@@ -1,0 +1,27 @@
+{
+  "app": "gpui",
+  "view": "table",
+  "measuredAt": "2026-12-18T20:33:27",
+  "idle": {
+    "Samples": 58,
+    "WallSeconds": 60.1,
+    "Processes": 1,
+    "AvgPrivateMB": 79.9,
+    "PeakPrivateMB": 80.6,
+    "AvgWorkingSetMB": 67.7,
+    "PeakWorkingSetMB": 68.4,
+    "CpuPctOneCore": 0.0
+  },
+  "typing": null,
+  "idleAfter": {
+    "Samples": 30,
+    "WallSeconds": 30.5,
+    "Processes": 1,
+    "AvgPrivateMB": 79.7,
+    "PeakPrivateMB": 79.7,
+    "AvgWorkingSetMB": 67.6,
+    "PeakWorkingSetMB": 67.6,
+    "CpuPctOneCore": 0.0
+  },
+  "exeMB": 20.15
+}

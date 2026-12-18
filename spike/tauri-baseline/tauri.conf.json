@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "leyra-tauri-baseline",
+  "version": "0.1.0",
+  "identifier": "dev.leyra.spike.tauri",
+  "build": { "frontendDist": "http://localhost:4173" },
+  "app": {
+    "windows": [],
+    "security": { "csp": null }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico", "icons/icon.png"] }
+}

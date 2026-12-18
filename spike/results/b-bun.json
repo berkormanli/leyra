@@ -1,0 +1,51 @@
+{
+  "target": "bun",
+  "measuredAt": "2026-12-18T20:06:49",
+  "idle": {
+    "Samples": 29,
+    "WallSeconds": 30.4,
+    "Processes": 1,
+    "AvgPrivateMB": 269.1,
+    "PeakPrivateMB": 279.4,
+    "AvgWorkingSetMB": 57.9,
+    "PeakWorkingSetMB": 58.0,
+    "CpuPctOneCore": 0.0
+  },
+  "underLoad": {
+    "Samples": 61,
+    "WallSeconds": 64.8,
+    "Processes": 1,
+    "AvgPrivateMB": 346.7,
+    "PeakPrivateMB": 362.4,
+    "AvgWorkingSetMB": 97.8,
+    "PeakWorkingSetMB": 112.1,
+    "CpuPctOneCore": 0.75
+  },
+  "idleAfter": {
+    "Samples": 29,
+    "WallSeconds": 30.1,
+    "Processes": 1,
+    "AvgPrivateMB": 327.2,
+    "PeakPrivateMB": 342.4,
+    "AvgWorkingSetMB": 92.8,
+    "PeakWorkingSetMB": 99.2,
+    "CpuPctOneCore": 0.05
+  },
+  "load": {
+    "target": "bun",
+    "pages": 10,
+    "clientsPerPage": 2,
+    "seconds": 60,
+    "updatesSent": 5960,
+    "updatesPerSecond": 99.3,
+    "relayLatencyMs": {
+      "p50": 0.94,
+      "p95": 2.82,
+      "p99": 8.09,
+      "max": 33.68
+    },
+    "converged": "10/10",
+    "serverMatches": "n/a",
+    "errors": 0
+  }
+}

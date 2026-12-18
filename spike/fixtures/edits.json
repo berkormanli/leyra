@@ -1,0 +1,41 @@
+{
+  "name": "edits",
+  "updates": [
+    "ARjKAQAHAQZibG9ja3MBKADKAQACaWQBdyQwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMTYoAMoBAAR0eXBlAXcJcGFyYWdyYXBoJwDKAQAEdGV4dAIEAMoBAxNUaGUgcXVpY2sgYnJvd24gZm94KADKAQAFcHJvcHMBdgCHygEAASgAygEYAmlkAXckMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDE3KADKARgEdHlwZQF3B2hlYWRpbmcnAMoBGAR0ZXh0AgQAygEbB1NlY3Rpb24oAMoBGAVwcm9wcwF2AQVsZXZlbH0Ch8oBGAEoAMoBJAJpZAF3JDAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxOCgAygEkBHR5cGUBdwR0b2RvJwDKASQEdGV4dAIEAMoBJwlyZW1vdmUgbWUoAMoBJAVwcm9wcwF2AQRkb25leYfKASQBKADKATICaWQBdyQwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMTkoAMoBMgR0eXBlAXcJcGFyYWdyYXBoJwDKATIEdGV4dAIEAMoBNQRsYXN0KADKATIFcHJvcHMBdgAA",
+    "AQHKATuEygEWDXJlZCBmb3gganVtcHMBygEBDgk=",
+    "AQbKAUjHygEYygEkASgAygFIAmlkAXckMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDIwKADKAUgEdHlwZQF3BXF1b3RlJwDKAUgEdGV4dAIEAMoBSwluZXcgcXVvdGUoAMoBSAVwcm9wcwF2AAHKAQEkDg==",
+    "AQLKAVaoygECAXcHaGVhZGluZ6jKARcBdgEFbGV2ZWx9AwHKAQMCARcBSA4=",
+    "AQbKAVjHygEAygEYASgAygFYAmlkAXckMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDE5KADKAVgEdHlwZQF3CXBhcmFncmFwaCcAygFYBHRleHQCBADKAVsEbGFzdCgAygFYBXByb3BzAXYAAcoBATIJ",
+    "AQHKAWGEygFfByBlZGl0ZWQBygECBAo7DQ=="
+  ],
+  "expected": [
+    {
+      "id": "00000000-0000-4000-8000-000000000016",
+      "type": "heading",
+      "props": {
+        "level": 3,
+        "text": ""
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000019",
+      "type": "paragraph",
+      "props": {
+        "text": "last edited"
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000017",
+      "type": "heading",
+      "props": {
+        "level": 2,
+        "text": "Section"
+      },
+      "children": []
+    }
+  ],
+  "plaintext": "last edited\nSection",
+  "stateVector": "AcoBaA=="
+}

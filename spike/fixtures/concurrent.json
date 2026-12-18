@@ -1,0 +1,37 @@
+{
+  "name": "concurrent",
+  "updates": [
+    "ARKtAgAHAQZibG9ja3MBKACtAgACaWQBdyQwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMjEoAK0CAAR0eXBlAXcJcGFyYWdyYXBoJwCtAgAEdGV4dAIEAK0CAxBzaGFyZWQgdGV4dCBoZXJlKACtAgAFcHJvcHMBdgCHrQIAASgArQIVAmlkAXckMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDIyKACtAhUEdHlwZQF3CXBhcmFncmFwaCcArQIVBHRleHQCBACtAhgGc2Vjb25kKACtAhUFcHJvcHMBdgCHrQIVASgArQIgAmlkAXckMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDIzKACtAiAEdHlwZQF3CXBhcmFncmFwaCcArQIgBHRleHQCBACtAiMFdGhpcmQoAK0CIAVwcm9wcwF2AAA=",
+    "AQGvAgCErQITBiBSSUdIVAGtAgIEByAK",
+    "AQeuAgDErQIJrQIKBUxFRlQgh60CIAEoAK4CBQJpZAF3JDAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAyNCgArgIFBHR5cGUBdwlwYXJhZ3JhcGgnAK4CBQR0ZXh0AgQArgIICWZyb20gbGVmdCgArgIFBXByb3BzAXYAAA=="
+  ],
+  "expected": [
+    {
+      "id": "00000000-0000-4000-8000-000000000021",
+      "type": "paragraph",
+      "props": {
+        "text": "LEFT text here RIGHT"
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000022",
+      "type": "paragraph",
+      "props": {
+        "text": "second"
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000024",
+      "type": "paragraph",
+      "props": {
+        "text": "from left"
+      },
+      "children": []
+    }
+  ],
+  "plaintext": "LEFT text here RIGHT\nsecond\nfrom left",
+  "stateVector": "A68CBq4CE60CKg==",
+  "baseStateVector": "Aa0CKg=="
+}

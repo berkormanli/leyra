@@ -1,0 +1,38 @@
+{
+  "app": "tauri",
+  "view": "page",
+  "measuredAt": "2026-12-18T20:36:15",
+  "idle": {
+    "Samples": 58,
+    "WallSeconds": 60.8,
+    "Processes": 7,
+    "AvgPrivateMB": 206.7,
+    "PeakPrivateMB": 245.7,
+    "AvgWorkingSetMB": 380.4,
+    "PeakWorkingSetMB": 388.8,
+    "CpuPctOneCore": 0.1
+  },
+  "typing": {
+    "Samples": 58,
+    "WallSeconds": 60.7,
+    "Processes": 7,
+    "AvgPrivateMB": 227.5,
+    "PeakPrivateMB": 240.9,
+    "AvgWorkingSetMB": 394.7,
+    "PeakWorkingSetMB": 407.0,
+    "CpuPctOneCore": 1.06
+  },
+  "idleAfter": {
+    "Samples": 30,
+    "WallSeconds": 30.9,
+    "Processes": 7,
+    "AvgPrivateMB": 224.8,
+    "PeakPrivateMB": 232.0,
+    "AvgWorkingSetMB": 405.6,
+    "PeakWorkingSetMB": 407.0,
+    "CpuPctOneCore": 0.15
+  },
+  "exeMB": 4.5,
+  "typedTextLanded": true,
+  "typedTextNote": "verified after the run: block 2 holds ~490 typed chars on the backend (the in-script check had a bug, fixed)"
+}

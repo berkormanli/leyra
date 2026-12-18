@@ -1,0 +1,28 @@
+{
+  "name": "unicode",
+  "updates": [
+    "AQyUAwAHAQZibG9ja3MBKACUAwACaWQBdyQwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMjUoAJQDAAR0eXBlAXcJcGFyYWdyYXBoJwCUAwAEdGV4dAIEAJQDAxhlbW9qaSDwn5GN8J+PvSB0aGVuIHRleHQoAJQDAAVwcm9wcwF2AIeUAwABKACUAxkCaWQBdyQwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMjYoAJQDGQR0eXBlAXcJcGFyYWdyYXBoJwCUAxkEdGV4dAIEAJQDHDZUw7xya8OnZTogxJ/DvMWfxLHDtsOnIMSwIOKAlCDml6XmnKzoqp7jga7jg4bjgq3jgrnjg4goAJQDGQVwcm9wcwF2AAA=",
+    "AQGUAznElAMSlAMTFmFuZCDwn4e58J+HtyB0aGVuIG1vcmUBlAMBDwQ=",
+    "AQGUA0uElAM3GeaWsOOBl+OBhOODhuOCreOCueODiCBlzIEBlAMBNAQ="
+  ],
+  "expected": [
+    {
+      "id": "00000000-0000-4000-8000-000000000025",
+      "type": "paragraph",
+      "props": {
+        "text": "emoji 👍🏽 and 🇹🇷 then more text"
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000026",
+      "type": "paragraph",
+      "props": {
+        "text": "Türkçe: ğüşıöç İ — 日本語の新しいテキスト é"
+      },
+      "children": []
+    }
+  ],
+  "plaintext": "emoji 👍🏽 and 🇹🇷 then more text\nTürkçe: ğüşıöç İ — 日本語の新しいテキスト é",
+  "stateVector": "AZQDVQ=="
+}

@@ -1,0 +1,27 @@
+{
+  "app": "tauri",
+  "view": "table",
+  "measuredAt": "2026-12-18T20:38:24",
+  "idle": {
+    "Samples": 58,
+    "WallSeconds": 60.9,
+    "Processes": 7,
+    "AvgPrivateMB": 755.1,
+    "PeakPrivateMB": 855.1,
+    "AvgWorkingSetMB": 900.3,
+    "PeakWorkingSetMB": 1004.2,
+    "CpuPctOneCore": 0.15
+  },
+  "typing": null,
+  "idleAfter": {
+    "Samples": 30,
+    "WallSeconds": 30.9,
+    "Processes": 7,
+    "AvgPrivateMB": 704.8,
+    "PeakPrivateMB": 707.3,
+    "AvgWorkingSetMB": 854.7,
+    "PeakWorkingSetMB": 857.2,
+    "CpuPctOneCore": 0.05
+  },
+  "exeMB": 4.5
+}

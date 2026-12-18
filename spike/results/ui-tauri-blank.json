@@ -1,0 +1,14 @@
+{
+  "app": "tauri",
+  "view": "about:blank (empty window)",
+  "idle": {
+    "Samples": 30,
+    "WallSeconds": 31.0,
+    "Processes": 7,
+    "AvgPrivateMB": 158.0,
+    "PeakPrivateMB": 158.5,
+    "AvgWorkingSetMB": 301.0,
+    "PeakWorkingSetMB": 305.1,
+    "CpuPctOneCore": 0.05
+  }
+}

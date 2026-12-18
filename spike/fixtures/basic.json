@@ -1,0 +1,121 @@
+{
+  "name": "basic",
+  "updates": [
+    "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"
+  ],
+  "expected": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "type": "heading",
+      "props": {
+        "level": 1,
+        "text": "Leyra spike"
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "type": "paragraph",
+      "props": {
+        "text": "Plain **bold** _italic_ `code` ~~strike~~ [link](https://example.com)"
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "type": "bulleted_list",
+      "props": {
+        "text": "first bullet"
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "type": "numbered_list",
+      "props": {
+        "text": "first number"
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "type": "todo",
+      "props": {
+        "done": true,
+        "text": "write the spike"
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000006",
+      "type": "todo",
+      "props": {
+        "done": false,
+        "text": "measure it"
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000007",
+      "type": "quote",
+      "props": {
+        "text": "Measure before deciding."
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000008",
+      "type": "code",
+      "props": {
+        "language": "rust",
+        "text": "fn main() {\n    println!(\"hi\");\n}"
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "type": "divider",
+      "props": {},
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000011",
+      "type": "embed",
+      "props": {
+        "url": "https://example.com/file.png",
+        "name": "file.png",
+        "mime": "image/png",
+        "fileId": "00000000-0000-4000-8000-000000000010"
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000014",
+      "type": "database_view",
+      "props": {
+        "dbId": "00000000-0000-4000-8000-000000000012",
+        "viewId": "00000000-0000-4000-8000-000000000013"
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000015",
+      "type": "paragraph",
+      "props": {
+        "nested": {
+          "a": 1,
+          "b": [
+            true,
+            null,
+            2.5,
+            "x"
+          ]
+        },
+        "text": ""
+      },
+      "children": []
+    }
+  ],
+  "plaintext": "Leyra spike\nPlain **bold** _italic_ `code` ~~strike~~ [link](https://example.com)\nfirst bullet\nfirst number\nwrite the spike\nmeasure it\nMeasure before deciding.\nfn main() {\n    println!(\"hi\");\n}\nhttps://example.com/file.png",
+  "stateVector": "AWX2AQ=="
+}

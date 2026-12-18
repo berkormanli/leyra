@@ -1,0 +1,43 @@
+{
+  "name": "snapshot",
+  "updates": [
+    "AQzeBAAHAQZibG9ja3MBKADeBAACaWQBdyQwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAyMjcoAN4EAAR0eXBlAXcHaGVhZGluZycA3gQABHRleHQCBADeBAMIU25hcHNob3QoAN4EAAVwcm9wcwF2AQVsZXZlbH0Bh94EAAEoAN4EDQJpZAF3JDAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDIyOCgA3gQNBHR5cGUBdwlwYXJhZ3JhcGgnAN4EDQR0ZXh0AgQA3gQQD2JlZm9yZSBzbmFwc2hvdCgA3gQNBXByb3BzAXYAAA==",
+    "AQHeBCGE3gQfCiBhbmQgYWZ0ZXIA",
+    "AQbeBCuH3gQNASgA3gQrAmlkAXckMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMjI5KADeBCsEdHlwZQF3CXBhcmFncmFwaCcA3gQrBHRleHQCBADeBC4UYWRkZWQgYWZ0ZXIgc25hcHNob3QoAN4EKwVwcm9wcwF2AAA="
+  ],
+  "expected": [
+    {
+      "id": "00000000-0000-4000-8000-000000000227",
+      "type": "heading",
+      "props": {
+        "level": 1,
+        "text": "Snapshot"
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000228",
+      "type": "paragraph",
+      "props": {
+        "text": "before snapshot and after"
+      },
+      "children": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000229",
+      "type": "paragraph",
+      "props": {
+        "text": "added after snapshot"
+      },
+      "children": []
+    }
+  ],
+  "plaintext": "Snapshot\nbefore snapshot and after\nadded after snapshot",
+  "stateVector": "Ad4ERA==",
+  "snapshot": {
+    "state": "AQzeBAAHAQZibG9ja3MBKADeBAACaWQBdyQwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAyMjcoAN4EAAR0eXBlAXcHaGVhZGluZycA3gQABHRleHQCBADeBAMIU25hcHNob3QoAN4EAAVwcm9wcwF2AQVsZXZlbH0Bh94EAAEoAN4EDQJpZAF3JDAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDIyOCgA3gQNBHR5cGUBdwlwYXJhZ3JhcGgnAN4EDQR0ZXh0AgQA3gQQD2JlZm9yZSBzbmFwc2hvdCgA3gQNBXByb3BzAXYAAA==",
+    "seq": 1,
+    "plaintext": "Snapshot\nbefore snapshot",
+    "updatedAt": "2026-12-18T00:00:00.000Z"
+  }
+}

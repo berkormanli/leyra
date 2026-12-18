@@ -1,0 +1,37 @@
+{
+  "app": "gpui",
+  "view": "page",
+  "measuredAt": "2026-12-18T20:31:41",
+  "idle": {
+    "Samples": 58,
+    "WallSeconds": 60.1,
+    "Processes": 1,
+    "AvgPrivateMB": 91.4,
+    "PeakPrivateMB": 92.0,
+    "AvgWorkingSetMB": 69.5,
+    "PeakWorkingSetMB": 69.9,
+    "CpuPctOneCore": 0.08
+  },
+  "typing": {
+    "Samples": 59,
+    "WallSeconds": 60.9,
+    "Processes": 1,
+    "AvgPrivateMB": 91.5,
+    "PeakPrivateMB": 91.7,
+    "AvgWorkingSetMB": 69.8,
+    "PeakWorkingSetMB": 70.0,
+    "CpuPctOneCore": 1.21
+  },
+  "idleAfter": {
+    "Samples": 30,
+    "WallSeconds": 30.5,
+    "Processes": 1,
+    "AvgPrivateMB": 91.6,
+    "PeakPrivateMB": 91.7,
+    "AvgWorkingSetMB": 69.9,
+    "PeakWorkingSetMB": 70.0,
+    "CpuPctOneCore": 0.1
+  },
+  "exeMB": 20.15,
+  "typedTextLanded": true
+}
