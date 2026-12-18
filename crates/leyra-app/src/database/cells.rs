@@ -162,7 +162,7 @@ impl DatabaseSurface {
     }
 
     /// The popover of a picker cell (`.popover.options`).
-    fn picker(&self, editing: &Editing, entry: &DbEntry, prop: &DbProperty, cx: &mut Context<Self>) -> impl IntoElement {
+    fn picker(&self, editing: &Editing, entry: &DbEntry, prop: &DbProperty, cx: &mut Context<Self>) -> AnyElement {
         let p = *cx.look();
         let query = ui::value(&self.option_query, cx).to_lowercase();
         let selected = selected_ids(entry.values.get(&prop.id));
@@ -212,6 +212,7 @@ impl DatabaseSurface {
                     );
                 }
             }
+            PropertyType::Date => return self.date_picker(editing, entry, prop, cx).into_any_element(),
             PropertyType::User => {
                 let current = entry.values.get(&prop.id).and_then(Value::as_str).unwrap_or_default().to_string();
                 let none = editing.clone();
@@ -271,6 +272,112 @@ impl DatabaseSurface {
             ),
         )
         .with_priority(2)
+        .into_any_element()
+    }
+
+    /// The date popover (the web's `<input type="date">`): a typed YYYY-MM-DD field (Enter saves)
+    /// and a month calendar; Today and Clear below.
+    fn date_picker(&self, editing: &Editing, entry: &DbEntry, prop: &DbProperty, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = *cx.look();
+        let (year, month) = self.date_month;
+        let current = entry.values.get(&prop.id).and_then(Value::as_str).and_then(model::parse_day);
+        let today = model::today();
+        let nav = |id: &'static str, icon: IconName, delta: i32, cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .size(px(26.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(5.))
+                .cursor_pointer()
+                .hover(|s| s.bg(p.hover))
+                .child(Icon::new(icon).size_3p5().text_color(p.ink_soft))
+                .on_click(cx.listener(move |this, _, _, cx| this.shift_date_month(delta, cx)))
+        };
+        let header = h_flex()
+            .items_center()
+            .justify_between()
+            .child(nav("prev-month", IconName::ChevronLeft, -1, cx))
+            .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(p.ink).child(model::month_title(year, month)))
+            .child(nav("next-month", IconName::ChevronRight, 1, cx));
+        let weekdays = h_flex().children(["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(|d| {
+            div().w(px(32.)).text_center().text_size(px(11.)).text_color(p.ink_faint).child(d)
+        }));
+        let weeks = self.month_weeks(year, month, current, today, editing, &p, cx);
+        let (today_target, clear_target) = (editing.clone(), editing.clone());
+        let today_str = today.format("%Y-%m-%d").to_string();
+        deferred(
+            anchored().snap_to_window_with_margin(px(8.)).child(
+                ui::popover(cx)
+                    .id("date-picker")
+                    .w(px(252.))
+                    .gap(px(4.))
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| this.cancel_edit(cx)))
+                    .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| match ev.keystroke.key.as_str() {
+                        "escape" => {
+                            this.cancel_edit(cx);
+                            cx.stop_propagation();
+                        }
+                        "enter" => {
+                            if let Some(editing) = this.editing.clone() {
+                                let typed = ui::value(&this.option_query, cx);
+                                this.commit_date(&editing, &typed, cx);
+                            }
+                            cx.stop_propagation();
+                        }
+                        _ => {}
+                    }))
+                    .child(div().mb_1().child(ui::text_input(&self.option_query).small()))
+                    .child(header)
+                    .child(weekdays)
+                    .children(weeks)
+                    .child(
+                        h_flex()
+                            .mt_1()
+                            .justify_between()
+                            .child(ui::menu_item("date-today", "Today", cx).w_auto().on_click(cx.listener(move |this, _, _, cx| this.commit_date(&today_target, &today_str, cx))))
+                            .child(ui::menu_item("date-clear", "Clear", cx).w_auto().text_color(p.ink_faint).on_click(cx.listener(move |this, _, _, cx| this.commit_date(&clear_target, "", cx)))),
+                    ),
+            ),
+        )
+        .with_priority(2)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn month_weeks(&self, year: i32, month: u32, current: Option<(i32, u32, u32)>, today: chrono::NaiveDate, editing: &Editing, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        use chrono::Datelike as _;
+        model::month_grid(year, month)
+            .into_iter()
+            .enumerate()
+            .map(|(w, week)| {
+                h_flex()
+                    .children(week.into_iter().enumerate().map(|(d, day)| {
+                        let in_month = day.month() == month;
+                        let selected = current == Some((day.year(), day.month(), day.day()));
+                        let target = editing.clone();
+                        let value = day.format("%Y-%m-%d").to_string();
+                        div()
+                            .id(("day", w * 7 + d))
+                            .size(px(32.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .text_size(px(13.))
+                            .map(|s| match (selected, in_month) {
+                                (true, _) => s.bg(p.accent).text_color(p.accent_ink).font_weight(FontWeight::MEDIUM),
+                                (false, true) => s.text_color(p.ink).hover(|h| h.bg(p.hover)),
+                                (false, false) => s.text_color(p.ink_faint).hover(|h| h.bg(p.hover)),
+                            })
+                            .when(day == today && !selected, |s| s.border_1().border_color(p.accent))
+                            .child(day.day().to_string())
+                            .on_click(cx.listener(move |this, _, _, cx| this.commit_date(&target, &value, cx)))
+                    }))
+                    .into_any_element()
+            })
+            .collect()
     }
 
     // ---- "New property" ------------------------------------------------------------------------

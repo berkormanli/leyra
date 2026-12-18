@@ -226,11 +226,51 @@ pub fn nice_date(iso: &str) -> String {
     }
 }
 
+/// `YYYY-MM-DD` (or a longer ISO string) → (year, month, day).
+pub fn parse_day(s: &str) -> Option<(i32, u32, u32)> {
+    let d = chrono::NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d").ok()?;
+    use chrono::Datelike as _;
+    Some((d.year(), d.month(), d.day()))
+}
+
+pub fn today() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+pub fn today_month() -> (i32, u32) {
+    use chrono::Datelike as _;
+    let t = today();
+    (t.year(), t.month())
+}
+
+pub fn month_title(year: i32, month: u32) -> String {
+    format!("{} {year}", MONTHS[(month as usize).clamp(1, 12) - 1])
+}
+
+/// The weeks shown for a month, Monday first: 6 rows of 7 days (with spill-over days).
+pub fn month_grid(year: i32, month: u32) -> Vec<[chrono::NaiveDate; 7]> {
+    use chrono::Datelike as _;
+    let first = chrono::NaiveDate::from_ymd_opt(year, month, 1).unwrap_or_else(today);
+    let start = first - chrono::Days::new(first.weekday().num_days_from_monday() as u64);
+    (0..6).map(|w| std::array::from_fn(|d| start + chrono::Days::new((w * 7 + d) as u64))).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use leyra_shared::database::{FilterRule, PropertyConfig, SelectOption};
     use serde_json::json;
+
+    #[test]
+    fn month_grid_starts_on_monday() {
+        let grid = month_grid(2026, 12);
+        assert_eq!(grid.len(), 6);
+        assert_eq!(grid[0][0].to_string(), "2026-11-30");
+        assert_eq!(grid[0][1].to_string(), "2026-12-01");
+        assert_eq!(parse_day("2026-12-18T10:00:00Z"), Some((2026, 12, 18)));
+        assert_eq!(parse_day("nope"), None);
+        assert_eq!(month_title(2026, 1), format!("{} 2026", MONTHS[0]));
+    }
 
     fn prop(id: &str, name: &str, kind: PropertyType) -> DbProperty {
         DbProperty { id: id.into(), db_id: None, name: name.into(), kind, config: PropertyConfig::default(), position: None }

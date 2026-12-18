@@ -133,6 +133,8 @@ pub struct DatabaseSurface {
 
     pub cell_input: Entity<InputState>,
     pub option_query: Entity<InputState>,
+    /// Month shown by the date picker (year, month 1-12).
+    pub date_month: (i32, u32),
     pub entry_title: Entity<InputState>,
     pub view_name: Entity<InputState>,
     pub new_prop_name: Entity<InputState>,
@@ -226,6 +228,7 @@ impl DatabaseSurface {
             dropdowns: Dropdowns::default(),
             cell_input,
             option_query,
+            date_month: model::today_month(),
             entry_title,
             view_name,
             new_prop_name,
@@ -1074,14 +1077,23 @@ impl DatabaseSurface {
             let Some(prop) = self.property(prop_id) else { return };
             match prop.kind {
                 PropertyType::Checkbox => return,
-                PropertyType::Text | PropertyType::Number | PropertyType::Date | PropertyType::Url => {
+                PropertyType::Date => {
+                    // `<input type="date">`: a calendar popover with a typed YYYY-MM-DD field.
+                    let draft: String = match entry.values.get(prop_id) {
+                        None | Some(Value::Null) => String::new(),
+                        Some(v) => js::value_to_string(v).chars().take(10).collect(),
+                    };
+                    self.date_month = model::parse_day(&draft).map(|(y, m, _)| (y, m)).unwrap_or_else(model::today_month);
+                    self.option_query.update(cx, |s, cx| s.set_placeholder("YYYY-MM-DD", window, cx));
+                    ui::set_value(&self.option_query, &draft, window, cx);
+                }
+                PropertyType::Text | PropertyType::Number | PropertyType::Url => {
                     let draft = match entry.values.get(prop_id) {
                         None | Some(Value::Null) => String::new(),
                         Some(v) if prop.kind == PropertyType::Date => js::value_to_string(v).chars().take(10).collect(),
                         Some(v) => js::value_to_string(v),
                     };
                     let placeholder = match prop.kind {
-                        PropertyType::Date => "YYYY-MM-DD",
                         PropertyType::Url => "https://",
                         _ => "",
                     };
@@ -1108,7 +1120,7 @@ impl DatabaseSurface {
 
     /// Select/multi-select/relation/person/file editors are pickers; the rest edit text.
     fn is_picker(&self, e: &Editing) -> bool {
-        e.prop_id != TITLE_KEY && self.property(&e.prop_id).is_some_and(|p| matches!(p.kind, PropertyType::Select | PropertyType::MultiSelect | PropertyType::Relation | PropertyType::User | PropertyType::File))
+        e.prop_id != TITLE_KEY && self.property(&e.prop_id).is_some_and(|p| matches!(p.kind, PropertyType::Select | PropertyType::MultiSelect | PropertyType::Relation | PropertyType::User | PropertyType::File | PropertyType::Date))
     }
 
     /// `commit`: saves the typed draft (text editors) and closes the editor.
@@ -1138,6 +1150,21 @@ impl DatabaseSurface {
             let raw = if draft.is_empty() { Value::Null } else { Value::String(draft) };
             self.commit_value(&editing.entry_id, &editing.prop_id, raw, cx);
         }
+    }
+
+    /// Saves a date picked or typed in the date popover (empty clears) and closes it.
+    pub fn commit_date(&mut self, editing: &Editing, day: &str, cx: &mut Context<Self>) {
+        self.editing = None;
+        let raw = if day.trim().is_empty() { Value::Null } else { Value::String(day.trim().to_string()) };
+        self.commit_value(&editing.entry_id, &editing.prop_id, raw, cx);
+        cx.notify();
+    }
+
+    pub fn shift_date_month(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let (y, m) = self.date_month;
+        let ix = y * 12 + (m as i32 - 1) + delta;
+        self.date_month = (ix.div_euclid(12), (ix.rem_euclid(12) + 1) as u32);
+        cx.notify();
     }
 
     pub fn cancel_edit(&mut self, cx: &mut Context<Self>) {

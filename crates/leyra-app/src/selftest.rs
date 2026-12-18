@@ -348,7 +348,6 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
             (1, "Points", "3"),
             (2, "Points", "5"),
             (1, "Points", "lots"),
-            (0, "Due", "2027-03-09"),
             (0, "Link", "HTTPS://Example.com"),
         ];
         for (row, prop, text) in edits {
@@ -361,6 +360,21 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
             }));
             exec.timer(Duration::from_millis(120)).await;
         }
+        // Date popover: open it, page to another month, then type a day and press Enter.
+        act!(|app: &mut LeyraApp, window, cx| with_db(app, cx, |s, cx| {
+            let entry = s.entries[0].id.clone();
+            let due = prop_id(s, "Due");
+            s.start_edit(Place::Table, &entry, &due, window, cx);
+            let before = s.date_month;
+            s.shift_date_month(1, cx);
+            s.shift_date_month(-13, cx);
+            assert_eq!(((s.date_month.0 * 12 + s.date_month.1 as i32) - (before.0 * 12 + before.1 as i32)), -12);
+            ui::set_value(&s.option_query, "2027-03-09", window, cx);
+            let editing = s.editing.clone().unwrap();
+            let typed = ui::value(&s.option_query, cx);
+            s.commit_date(&editing, &typed, cx);
+        }));
+        exec.timer(Duration::from_millis(120)).await;
         // Select / multi-select pickers: type a new option and press Enter (creates and picks it).
         for (row, prop, text) in [(0usize, "Status", "Todo"), (1, "Status", "Done"), (2, "Status", "Todo"), (0, "Tags", "docs"), (0, "Tags", "urgent")] {
             act!(move |app: &mut LeyraApp, window, cx| with_db(app, cx, |s, cx| {
@@ -428,6 +442,11 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
             s.start_edit(Place::Table, &e1, &status, window, cx);
         }));
         shot!("db-picker");
+        act!(|app: &mut LeyraApp, window, cx| with_db(app, cx, |s, cx| {
+            let (e0, due) = (s.entries[0].id.clone(), prop_id(s, "Due"));
+            s.start_edit(Place::Table, &e0, &due, window, cx);
+        }));
+        shot!("db-date");
         act!(|app: &mut LeyraApp, _, cx| with_db(app, cx, |s, cx| {
             s.cancel_edit(cx);
             s.menu = Some(crate::database::Menu::Header(Some(prop_id(s, "Status"))));
