@@ -1,20 +1,31 @@
 //! Port of lib/components/Presence.svelte: up to five peer avatars (+N) and the sync status.
-//! Static until the sync client lands (PHASE 2 feeds it from the editor's awareness).
+//! Fed by the page editor's sync client (status and awareness peers).
 
 use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::style::LookExt as _;
+use crate::sync::ConnectionStatus;
+use leyra_shared::protocol::AwarenessState;
 
-/// Online/Offline/Denied are set by the sync client (PHASE 2); until then pages show Connecting.
-#[allow(dead_code)]
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum SyncStatus {
     Online,
     Connecting,
     Offline,
     Denied,
+}
+
+impl From<ConnectionStatus> for SyncStatus {
+    fn from(status: ConnectionStatus) -> Self {
+        match status {
+            ConnectionStatus::Online => SyncStatus::Online,
+            ConnectionStatus::Connecting => SyncStatus::Connecting,
+            ConnectionStatus::Offline => SyncStatus::Offline,
+            ConnectionStatus::Denied => SyncStatus::Denied,
+        }
+    }
 }
 
 impl SyncStatus {
@@ -42,6 +53,17 @@ pub struct Peer {
     pub id: String,
     pub name: String,
     pub color: Hsla,
+}
+
+impl From<&AwarenessState> for Peer {
+    fn from(state: &AwarenessState) -> Self {
+        Peer { id: state.user.id.clone(), name: state.user.name.clone(), color: hex_color(&state.user.color) }
+    }
+}
+
+/// `#rrggbb` (the presence palette) to a color; anything else is grey.
+pub fn hex_color(hex: &str) -> Hsla {
+    u32::from_str_radix(hex.trim_start_matches('#'), 16).ok().filter(|_| hex.len() == 7).map(|v| rgb(v).into()).unwrap_or_else(|| hsla(0., 0., 0.55, 1.))
 }
 
 pub fn initials(name: &str) -> String {
@@ -103,5 +125,6 @@ mod tests {
         assert_eq!(super::initials("Ada Lovelace"), "AL");
         assert_eq!(super::initials("ada@example.com"), "AE");
         assert_eq!(super::initials(""), "?");
+        assert_eq!(super::hex_color("#ff0000"), gpui_kit::rgb(0xff0000).into());
     }
 }

@@ -390,8 +390,8 @@ impl LeyraApp {
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &ev.keystroke;
-        // keymap.search = "Mod+k"
-        if k.modifiers.secondary(cx) && !k.modifiers.shift && !k.modifiers.alt && k.key == "k" {
+        // keymap.search = "Mod+k" (not when the editor used it to link a selection)
+        if k.modifiers.secondary(cx) && !k.modifiers.shift && !k.modifiers.alt && k.key == "k" && !crate::editor::take_mod_k() {
             if let Screen::Workspace(ws) = &self.screen {
                 ws.update(cx, |ws, cx| ws.open_search(window, cx));
                 cx.stop_propagation();

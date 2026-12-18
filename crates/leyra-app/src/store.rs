@@ -76,6 +76,13 @@ impl Cache {
     pub fn clear(&self) {
         self.entries.lock().unwrap().clear();
         let _ = std::fs::remove_file(&self.path);
+        let _ = std::fs::remove_dir_all(self.docs_dir());
+    }
+
+    /// Offline copies of synced documents (the browser's IndexedDB `docs` store), cleared with
+    /// the cache.
+    pub fn docs_dir(&self) -> PathBuf {
+        self.path.with_extension("docs")
     }
 
     /// Network first; on a network or 5xx error, the cached copy (and `true` for "offline").

@@ -13,6 +13,10 @@ use serde_json::{Value, json};
 
 use crate::api;
 use crate::app::{LeyraApp, Screen, Status, WsView};
+use crate::editor::{At, Editor};
+use crate::screens::presence::SyncStatus;
+use crate::sync::collab::{Collab, Presence};
+use leyra_shared::blocks::{BlockNode, BlockType, create_block, props};
 use crate::screens::login::Mode as LoginMode;
 use crate::screens::settings::Tab;
 use crate::screens::workspace::Content;
@@ -309,6 +313,196 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
         });
         exec.timer(Duration::from_millis(500)).await;
 
+        // 10. The block editor on that page: sync, typing, slash commands, markdown shortcuts,
+        // todos, inline marks, undo/redo, paste. Keys go through the window's real dispatch
+        // (`dispatch_keystroke`, in-process; nothing is sent to the OS).
+        macro_rules! key {
+            ($k:expr) => {{
+                // Outside any entity update: dispatching may draw the window.
+                let _ = cx.update(|window, cx| window.dispatch_keystroke(Keystroke::parse($k).expect("keystroke"), cx));
+                exec.timer(Duration::from_millis(60)).await;
+            }};
+        }
+        macro_rules! typing {
+            ($t:expr) => {{
+                act!(|app: &mut LeyraApp, window, cx| {
+                    if let Some(e) = editor_of(app, cx) {
+                        let input = e.read(cx).input.clone();
+                        input.update(cx, |s, cx| s.insert($t, window, cx));
+                    }
+                });
+            }};
+        }
+        macro_rules! with_editor {
+            ($f:expr) => {{
+                act!(|app: &mut LeyraApp, window, cx| {
+                    if let Some(e) = editor_of(app, cx) {
+                        e.update(cx, |e, cx| ($f)(e, window, cx));
+                    }
+                });
+            }};
+        }
+        expect!("the editor syncs the page over /sync (Live)", 20, |app: &mut LeyraApp, _, cx| {
+            let Some(p) = page_of(app, cx) else { return (false, "no page".into()) };
+            let p = p.read(cx);
+            let n = p.editor.as_ref().map(|e| e.read(cx).blocks.len()).unwrap_or(0);
+            let synced = p.editor.as_ref().is_some_and(|e| e.read(cx).synced());
+            (synced && p.status == SyncStatus::Online && n > 0, format!("status {:?}, {n} blocks", p.status))
+        });
+        let before = this.update(cx, |app, cx| editor_of(app, cx).map(|e| e.read(cx).blocks.len()).unwrap_or(0)).unwrap_or(0);
+        with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| e.on_tail_click(window, cx));
+        typing!("/");
+        typing!("head");
+        expect!("typing / opens the slash menu, filtered by the query", 5, |app: &mut LeyraApp, _, cx| editor_check(app, cx, |e| {
+            let items: Vec<&str> = e.slash_items().iter().map(|c| c.id).collect();
+            (e.slash_open() && items.first() == Some(&"h1") && e.blocks.len() == before + 1, format!("{items:?}"))
+        }));
+        shot!("slash");
+        key!("enter");
+        typing!("Plan");
+        expect!("Enter picks Heading 1 and typing fills it", 5, |app: &mut LeyraApp, _, cx| editor_check(app, cx, |e| {
+            let last = e.blocks.last();
+            (last.is_some_and(|b| b.block_type == BlockType::Heading && b.text() == "Plan" && b.props["level"] == 1) && !e.slash_open(), describe(&e.blocks))
+        }));
+        key!("enter");
+        typing!("[] ");
+        typing!("buy milk");
+        expect!("Enter splits into a paragraph; `[] ` turns it into a todo", 5, |app: &mut LeyraApp, _, cx| editor_check(app, cx, |e| {
+            let last = e.blocks.last();
+            (last.is_some_and(|b| b.block_type == BlockType::Todo && b.text() == "buy milk"), describe(&e.blocks))
+        }));
+        with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
+            if let Some(id) = e.blocks.last().map(|b| b.id.clone()) {
+                e.toggle_todo(&id, window, cx);
+            }
+        });
+        expect!("clicking the checkbox checks the todo", 5, |app: &mut LeyraApp, _, cx| editor_check(app, cx, |e| {
+            let done = e.blocks.last().map(|b| b.props.get("done").cloned().unwrap_or_default());
+            (done == Some(json!(true)), format!("{done:?}"))
+        }));
+        key!("enter");
+        key!("backspace");
+        typing!("/bul");
+        key!("enter");
+        typing!("first item");
+        expect!("Enter on a todo continues the list; Backspace makes it a paragraph; /bul makes a bulleted list", 5, |app: &mut LeyraApp, _, cx| editor_check(app, cx, |e| {
+            let last = e.blocks.last();
+            (last.is_some_and(|b| b.block_type == BlockType::BulletedList && b.text() == "first item"), describe(&e.blocks))
+        }));
+        // A pause ends the typing undo group (600 ms capture), like a person stopping to format.
+        exec.timer(Duration::from_millis(800)).await;
+        with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
+            if let Some(id) = e.blocks.last().map(|b| b.id.clone()) {
+                e.focus_block(&id, At::Range(0, 5), window, cx);
+            }
+        });
+        key!("ctrl-b");
+        expect!("Ctrl+B bolds the selection", 5, |app: &mut LeyraApp, _, cx| editor_check(app, cx, |e| {
+            let t = e.blocks.last().map(|b| b.text().to_string()).unwrap_or_default();
+            (t == "**first** item", t)
+        }));
+        shot!("toolbar");
+        key!("ctrl-z");
+        expect!("Ctrl+Z undoes the bold", 5, |app: &mut LeyraApp, _, cx| editor_check(app, cx, |e| {
+            let t = e.blocks.last().map(|b| b.text().to_string()).unwrap_or_default();
+            (t == "first item", t)
+        }));
+        key!("ctrl-y");
+        expect!("Ctrl+Y redoes it", 5, |app: &mut LeyraApp, _, cx| editor_check(app, cx, |e| {
+            let t = e.blocks.last().map(|b| b.text().to_string()).unwrap_or_default();
+            (t == "**first** item", t)
+        }));
+        with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
+            let id = e.blocks.last().map(|b| b.id.clone());
+            e.add_below(id, window, cx);
+            e.paste_text("## Pasted\n\n- one\n- two\n\n---", window, cx);
+        });
+        expect!("pasting Markdown inserts blocks (heading, list, divider)", 5, |app: &mut LeyraApp, _, cx| editor_check(app, cx, |e| {
+            let tail: Vec<(BlockType, String)> = e.blocks.iter().rev().take(4).rev().map(|b| (b.block_type, b.text().to_string())).collect();
+            let want = vec![(BlockType::Heading, "Pasted".to_string()), (BlockType::BulletedList, "one".into()), (BlockType::BulletedList, "two".into()), (BlockType::Divider, String::new())];
+            (tail == want, describe(&e.blocks))
+        }));
+        with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
+            let mut next = e.blocks.clone();
+            next.push(create_block(BlockType::Embed, props(&[("url", json!("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))])));
+            next.push(create_block(BlockType::Paragraph, Default::default()));
+            e.apply(next, window, cx);
+            window.blur(cx);
+        });
+        shot!("editor");
+
+        // 11. Collaboration: a second sync client (its own WebSocket and yrs document) edits the
+        // same page; both sides converge, and its presence shows in the page's avatars.
+        let joined = this.update(cx, |app, cx| {
+            let e = editor_of(app, cx)?;
+            let doc_id = leyra_shared::protocol::page_doc_id(&e.read(cx).page_id);
+            let transport = crate::sync::connect(&doc_id, cx);
+            Some(Collab::new(Some(transport), None))
+        });
+        if let Ok(Some(mut peer)) = joined {
+            let mut rx = peer.transport_mut().and_then(|t| t.take_events());
+            macro_rules! pump {
+                () => {
+                    if let Some(rx) = rx.as_mut() {
+                        while let Ok(ev) = rx.try_recv() {
+                            peer.handle(ev, None);
+                        }
+                    }
+                };
+            }
+            macro_rules! wait_for {
+                ($name:expr, $secs:expr, $cond:expr) => {{
+                    let deadline = Instant::now() + Duration::from_secs($secs);
+                    let last: (bool, String) = loop {
+                        pump!();
+                        let now = this.update(cx, |app: &mut LeyraApp, cx| $cond(app, cx, &peer)).unwrap_or((false, "app gone".into()));
+                        if now.0 || Instant::now() > deadline {
+                            break now;
+                        }
+                        exec.timer(Duration::from_millis(50)).await;
+                    };
+                    println!("{} {} ({})", if last.0 { "PASS" } else { "FAIL" }, $name, last.1);
+                    checks.push(json!({ "check": $name, "ok": last.0, "detail": last.1 }));
+                }};
+            }
+            wait_for!("a second client joins the room and gets the same document", 15, |app: &mut LeyraApp, cx: &mut Context<LeyraApp>, peer: &Collab| {
+                let mine = editor_of(app, cx).map(|e| describe(&e.read(cx).blocks)).unwrap_or_default();
+                (peer.synced && describe(&peer.blocks()) == mine, format!("peer {:?}, {} blocks", peer.status, peer.blocks().len()))
+            });
+            let heading = peer.blocks().iter().find(|b| b.block_type == BlockType::Heading && b.text() == "Plan").map(|b| b.id.clone()).unwrap_or_default();
+            peer.send_presence(&Presence { block_id: Some(heading.clone()), offset: Some(0.), tool: None });
+            let mut blocks = peer.blocks();
+            blocks.push(create_block(BlockType::Paragraph, props(&[("text", json!("Written by the second client"))])));
+            peer.apply(&blocks);
+            wait_for!("the other client's new block and presence appear in the editor", 10, |app: &mut LeyraApp, cx: &mut Context<LeyraApp>, _: &Collab| {
+                let Some(p) = page_of(app, cx) else { return (false, "no page".into()) };
+                let p = p.read(cx);
+                let seen = p.editor.as_ref().is_some_and(|e| e.read(cx).blocks.iter().any(|b| b.text() == "Written by the second client"));
+                (seen && !p.peers.is_empty(), format!("{} peers", p.peers.len()))
+            });
+            // Concurrent edits to the same block: both land.
+            peer.set_text(&heading, "Shared Plan");
+            let h = heading.clone();
+            with_editor!(move |e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| e.focus_block(&h, At::End, window, cx));
+            typing!(" for today");
+            wait_for!("concurrent edits to one block merge on both clients", 10, |app: &mut LeyraApp, cx: &mut Context<LeyraApp>, peer: &Collab| {
+                let mine = editor_of(app, cx).map(|e| describe(&e.read(cx).blocks)).unwrap_or_default();
+                let theirs = describe(&peer.blocks());
+                (mine == theirs && mine.contains("Shared Plan for today"), theirs)
+            });
+            act!(|_: &mut LeyraApp, window, cx| window.blur(cx));
+            // Fresh presence (the throttled one may have been merged away), then the shot.
+            peer.send_presence(&Presence { block_id: Some(heading.clone()), offset: Some(0.), tool: None });
+            exec.timer(Duration::from_millis(600)).await;
+            pump!();
+            shot!("collab");
+            peer.send_presence(&Presence::default());
+            drop(rx);
+            drop(peer);
+        } else {
+            checks.push(json!({ "check": "a second client joins the room", "ok": false, "detail": "no editor" }));
+        }
+
         let passed = checks.iter().filter(|c| c["ok"] == true).count();
         let report = json!({ "passed": passed, "failed": checks.len() - passed, "seconds": started.elapsed().as_secs_f32(), "checks": checks });
         let _ = std::fs::write(&out, serde_json::to_string_pretty(&report).unwrap_or_default());
@@ -326,6 +520,30 @@ fn workspace_id(app: &LeyraApp, cx: &App) -> String {
         Screen::Workspace(ws) => ws.read(cx).workspace_id.clone(),
         _ => String::new(),
     }
+}
+
+fn page_of(app: &LeyraApp, cx: &App) -> Option<Entity<crate::screens::page::PageView>> {
+    let Screen::Workspace(ws) = &app.screen else { return None };
+    match &ws.read(cx).content {
+        Content::Page(p) => Some(p.clone()),
+        _ => None,
+    }
+}
+
+fn editor_of(app: &LeyraApp, cx: &App) -> Option<Entity<Editor>> {
+    page_of(app, cx)?.read(cx).editor.clone()
+}
+
+fn editor_check(app: &LeyraApp, cx: &App, f: impl FnOnce(&Editor) -> (bool, String)) -> (bool, String) {
+    match editor_of(app, cx) {
+        Some(e) => f(e.read(cx)),
+        None => (false, "no editor".into()),
+    }
+}
+
+/// `type:text` per block, for comparing documents in check details.
+fn describe(blocks: &[BlockNode]) -> String {
+    blocks.iter().map(|b| format!("{}:{}", b.block_type.as_str(), b.text())).collect::<Vec<_>>().join(" | ")
 }
 
 fn settings(app: &LeyraApp, cx: &App, f: impl FnOnce(&crate::screens::settings::SettingsView) -> (bool, String)) -> (bool, String) {

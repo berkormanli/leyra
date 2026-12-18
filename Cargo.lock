@@ -3997,14 +3997,19 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "dirs 6.0.0",
+ "futures-util",
  "gpui-kit",
  "leyra-server",
  "leyra-shared",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
  "ureq",
  "uuid",
+ "webpki-roots 1.0.12",
+ "yrs",
 ]
 
 [[package]]
