@@ -59,6 +59,7 @@ fn route_not_found() -> Response {
 fn text(status: StatusCode, body: &'static str) -> Response {
     let mut res = (status, body).into_response();
     res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain;charset=utf-8"));
+    res.headers_mut().insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     res
 }
 

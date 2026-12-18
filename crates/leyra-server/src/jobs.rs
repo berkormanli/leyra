@@ -1,9 +1,8 @@
 //! Periodic jobs (port of modules/jobs/scheduler.ts) and the files event hooks.
 //!
 //! - `files.cleanup` (hourly): orphaned uploads (TECHNICAL_SOURCE_OF_TRUTH.md §8).
-//! - `deltas.compact` (every 6 hours, §5) was a sync-side job in the Bun server.
-//!   TODO(merge): call the docs store's compaction (`crate::docs::store`, sync area) from here once
-//!   it exists, unless `sync::start` schedules it itself.
+//! - `deltas.compact` (every 6 hours, §5), the Bun server's sync-side job, is scheduled by
+//!   `sync::start` (docs::store::compact_all).
 
 use std::future::Future;
 use std::time::Duration;

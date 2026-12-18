@@ -7,7 +7,8 @@ import { BASE_URL, call } from "./helpers";
 // parity: `createWebHandler(dir)` is the running server with its web dir pointed at `dir` through
 // /__test/web/dir (web.rs). "The handler returned null" (not a web request) becomes "the API
 // answered": the response is not the SPA (it is the API's JSON / the route's own answer).
-const isWebResponse = (res: Response) => res.headers.get("x-content-type-options") === "nosniff" && res.headers.has("cache-control") && !(res.headers.get("content-type") ?? "").includes("json");
+// Every web.rs response (files, index.html, its own 400/404 text) carries nosniff; API JSON doesn't.
+const isWebResponse = (res: Response) => res.headers.get("x-content-type-options") === "nosniff" && !(res.headers.get("content-type") ?? "").includes("json");
 
 describe("static web app (LEYRA_WEB_DIR)", () => {
   let dir: string;
@@ -32,7 +33,7 @@ describe("static web app (LEYRA_WEB_DIR)", () => {
   /** `createWebHandler(dir)(request)`: null when the web handler doesn't serve the request. */
   const web = async (path: string, method = "GET") => {
     const res = await get(path, method);
-    return isWebResponse(res) || res.headers.get("content-type")?.startsWith("text/plain") ? res : null;
+    return isWebResponse(res) ? res : null;
   };
 
   it("serves files, with long caching for hashed assets", async () => {
