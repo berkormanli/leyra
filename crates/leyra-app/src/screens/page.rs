@@ -662,7 +662,7 @@ impl Render for PageView {
             })
             .child(
                 div().ml(px(-10.)).child(
-                    ui::text_input(&self.title).appearance(false).disabled(!editable).text_size(px(40.)).line_height(px(52.)).h(px(58.)).font_weight(FontWeight::BOLD).font_family(p.title_font),
+                    ui::text_input(&self.title).appearance(false).disabled(!editable).text_size(px(40.)).line_height(px(52.)).h(px(58.)).font_weight(FontWeight::BOLD),
                 ),
             );
         v_flex()

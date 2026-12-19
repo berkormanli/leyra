@@ -34,6 +34,8 @@ regex.workspace = true
 raw-window-handle = "0.6"
 # The video player's wheel relay (editor/player.rs); GPUI already builds it.
 async-channel = "2"
+# GPUI's log messages on stderr with LEYRA_LOG=<level> (main.rs).
+log = { version = "0.4", features = ["std"] }
 
 # The clipboard's HTML flavour (CF_HTML), which GPUI doesn't expose: the same `windows` crate (and
 # features) GPUI's Windows platform already builds.
@@ -42,3 +44,13 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Data
 # Inline video embeds (blocks/Embed.svelte's <iframe>): a WebView2 child window over the block,
 # created only while a video plays (no webview, no WebView2 processes otherwise).
 wry = { version = "0.58", default-features = false }
+
+# The clipboard's text/html target on Linux (X11 CLIPBOARD; os_clipboard.rs): the x11rb GPUI's
+# Linux platform already builds.
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13", features = ["shape", "xtest"] }
+# Inline video embeds on Linux: WebKitGTK through wry in an X child window (editor/player.rs), and
+# the GTK/WebKit crates wry itself builds (GTK's loop is run alongside GPUI's while a video plays).
+wry = { version = "0.58", default-features = false, features = ["os-webview", "x11"] }
+gtk = "0.19"
+webkit2gtk = { version = "3", features = ["v2_38"] }

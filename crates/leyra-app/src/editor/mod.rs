@@ -921,7 +921,6 @@ impl Editor {
     fn render_text_block(&mut self, ix: usize, block: &BlockNode, locked: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = *cx.look();
         let level = block.props.get("level").and_then(|v| v.as_i64()).unwrap_or(1);
-        let heading = block.block_type == BlockType::Heading;
         let code = block.block_type == BlockType::Code;
         let (size, weight) = match (block.block_type, level) {
             (BlockType::Heading, 1) => (px(27.), FontWeight::SEMIBOLD),
@@ -950,7 +949,6 @@ impl Editor {
                         .line_height(relative(1.65))
                         .text_size(size)
                         .font_weight(weight)
-                        .when(heading, |t| t.font_family(p.title_font))
                         .when(code, |t| t.font_family(p.mono_font))
                         .when(done, |t| t.text_color(p.ink_faint))
                         .on_paste(move |item, window, cx| me.update(cx, |this, cx| this.handle_paste(item, window, cx)).unwrap_or(false)),
@@ -986,7 +984,6 @@ impl Editor {
                 .w_full()
                 .text_size(size)
                 .font_weight(weight)
-                .when(heading, |d| d.font_family(p.title_font))
                 .when(code, |d| d.font_family(p.mono_font))
                 .when(done, |d| d.text_color(p.ink_faint).line_through())
                 .when(!locked, |d| d.cursor_text())
@@ -1305,7 +1302,7 @@ impl Editor {
                 .hover(|s| s.bg(p.hover))
                 .map(|d| match action {
                     ToolbarAction::Mark(Mark::Bold) => d.font_weight(FontWeight::BOLD),
-                    ToolbarAction::Mark(Mark::Italic) => d.italic().font_family(p.title_font),
+                    ToolbarAction::Mark(Mark::Italic) => d.italic().font_family(p.serif_font),
                     ToolbarAction::Mark(Mark::Strike) => d.line_through(),
                     ToolbarAction::Mark(Mark::Code) => d.font_family(p.mono_font).text_size(px(12.)),
                     ToolbarAction::Link => d,

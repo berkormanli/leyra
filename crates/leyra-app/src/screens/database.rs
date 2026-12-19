@@ -14,7 +14,6 @@ use crate::api;
 use crate::app::{Route, WsView};
 use crate::database::{DatabaseSurface, SurfaceEvent, SurfaceOptions};
 use crate::screens::workspace::WorkspaceView;
-use crate::style::LookExt as _;
 use crate::ui::{self, button, dialog, toast};
 
 pub struct DatabaseView {
@@ -111,7 +110,6 @@ impl DatabaseView {
 
 impl Render for DatabaseView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = *cx.look();
         let editable = self.editable(cx);
         let icon = self.surface.read(cx).detail.as_ref().and_then(|d| d.database.icon.clone()).unwrap_or("▦".into());
         v_flex()
@@ -127,7 +125,7 @@ impl Render for DatabaseView {
                     .gap(px(10.))
                     .mb_4()
                     .child(div().text_size(px(34.)).child(icon))
-                    .child(div().flex_1().ml(px(-10.)).child(ui::text_input(&self.name).appearance(false).disabled(!editable).text_size(px(34.)).line_height(px(44.)).h(px(50.)).font_weight(FontWeight::BOLD).font_family(p.title_font)))
+                    .child(div().flex_1().ml(px(-10.)).child(ui::text_input(&self.name).appearance(false).disabled(!editable).text_size(px(34.)).line_height(px(44.)).h(px(50.)).font_weight(FontWeight::BOLD)))
                     .when(editable, |d| d.child(button("delete-db", "Delete database").ghost().danger().small().on_click(cx.listener(|this, _, _, cx| this.remove(cx))))),
             )
             .child(div().flex_1().min_h_0().w_full().child(self.surface.clone()))

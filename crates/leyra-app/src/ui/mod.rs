@@ -306,7 +306,7 @@ pub fn error_text(text: impl Into<SharedString>, cx: &App) -> Div {
 
 pub fn heading(text: impl Into<SharedString>, size: f32, cx: &App) -> Div {
     let p = cx.look();
-    div().font_family(p.title_font).text_size(px(size)).font_weight(FontWeight::SEMIBOLD).text_color(p.ink).child(text.into())
+    div().text_size(px(size)).font_weight(FontWeight::SEMIBOLD).text_color(p.ink).child(text.into())
 }
 
 /// `.popover`: a floating surface (menus).

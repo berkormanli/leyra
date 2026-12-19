@@ -40,7 +40,7 @@ impl DatabaseSurface {
                     .cursor_pointer()
                     .hover(|s| s.bg(p.hover.opacity(0.6)))
                     .on_click(cx.listener(move |this, _, _, cx| this.open_entry(&id, cx)))
-                    .child(div().h(px(72.)).w_full().bg(p.accent_soft).flex().items_center().justify_center().text_size(px(28.)).font_family(p.title_font).text_color(p.ink_soft).child(initial))
+                    .child(div().h(px(72.)).w_full().bg(p.accent_soft).flex().items_center().justify_center().text_size(px(28.)).text_color(p.ink_soft).child(initial))
                     .child(
                         v_flex()
                             .px(px(10.))

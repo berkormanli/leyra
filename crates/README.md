@@ -21,13 +21,20 @@ The standalone server reads the Bun backend's environment variables (`API_PORT`,
 
 Differences from the Bun version: SQLite instead of Postgres, SQLite FTS5 instead of Meilisearch (no
 typo tolerance), disk storage by default (S3/MinIO still supported), plugins run in wasmi. Desktop:
-no native title bar, HTML paste/copy on Windows only (plain text and Markdown elsewhere), video embeds play inline
-in a WebView2 child view created on play (Windows; on other platforms they open in the browser).
+no native title bar. On Windows and Linux, HTML paste/copy goes through the system clipboard (CF_HTML;
+the X11 `text/html` target). Video embeds play inline in a web view created on play (WebView2;
+WebKitGTK). On macOS, paste and copy are plain text and Markdown, and videos open in the browser. On
+Linux the app runs on X11; under Wayland it uses XWayland unless `LEYRA_WAYLAND=1` (videos then open in the
+browser).
 
 ## Test
 
     cargo test --workspace
     bun crates/leyra-server/parity/run.ts                  # the Bun backend's test suite against the Rust server
     pwsh crates/leyra-app/shot.ps1 -Exe target/release/leyra.exe -OutDir <dir> [-MeasureSeconds 30]   # app self-test + screenshots
+    pwsh crates/leyra-app/linux/run.ps1 -OutDir <dir> [-Release]   # the same on Linux, in Docker (Xvfb, software rendering)
+
+`LEYRA_SELFTEST_EMBED=play` (the offline test video) or `=real` (the provider) leaves a video
+playing at the end of the self-test; `=skip` plays none. `LEYRA_LOG=<level>` logs to stderr.
 
 See `PORTING.md` for the conventions used in the port.

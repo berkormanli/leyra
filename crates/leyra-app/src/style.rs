@@ -35,9 +35,46 @@ pub struct Palette {
     pub warn_ink: Hsla,
     /// modal backdrop
     pub scrim: Hsla,
+    /// app.css `--font`.
     pub ui_font: &'static str,
-    pub title_font: &'static str,
+    /// The floating toolbar's italic button (`Georgia, serif`), the web app's one serif.
+    pub serif_font: &'static str,
+    /// app.css `--mono`.
     pub mono_font: &'static str,
+}
+
+/// The web app's font stacks, as a browser resolves them here: (`--font`, `Georgia, serif`,
+/// `--mono`). On Linux the first family of each stack that is installed is asked of fontconfig,
+/// as the browser does (Arial and Georgia usually come out as their metric-compatible stand-ins).
+fn fonts() -> (&'static str, &'static str, &'static str) {
+    #[cfg(windows)]
+    return ("Segoe UI", "Georgia", "Consolas");
+    #[cfg(target_os = "macos")]
+    return (".SystemUIFont", "Georgia", "Menlo");
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        static FONTS: std::sync::OnceLock<(&'static str, &'static str, &'static str)> = std::sync::OnceLock::new();
+        *FONTS.get_or_init(|| {
+            let pick = |stack: &str, fallback: &'static str| -> &'static str {
+                std::process::Command::new("fc-match")
+                    .args(["-f", "%{family[0]}", stack])
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .and_then(|o| String::from_utf8(o.stdout).ok())
+                    .map(|f| f.trim().to_string())
+                    .filter(|f| !f.is_empty())
+                    .map(|f| &*Box::leak(f.into_boxed_str()))
+                    .unwrap_or(fallback)
+            };
+            (
+                pick("Segoe UI,Helvetica,Arial,sans-serif", "DejaVu Sans"),
+                pick("Georgia,serif", "DejaVu Serif"),
+                // Without SFMono-Regular (Apple's): fontconfig reads `-` as the start of a size.
+                pick("Menlo,Consolas,Liberation Mono,monospace", "DejaVu Sans Mono"),
+            )
+        })
+    }
 }
 
 /// Accents the user can pick. (hue, saturation, lightness) for light mode.
@@ -55,7 +92,7 @@ fn c(h: f32, s: f32, l: f32) -> Hsla {
 impl Palette {
     pub fn new(dark: bool, accent: usize) -> Self {
         let (_, h, s, l) = ACCENTS[accent % ACCENTS.len()];
-        let fonts = ("Segoe UI", "Georgia", "Cascadia Mono");
+        let fonts = fonts();
         if dark {
             Self {
                 dark,
@@ -79,7 +116,7 @@ impl Palette {
                 warn_ink: c(42., 0.80, 0.78),
                 scrim: hsla(0., 0., 0., 0.55),
                 ui_font: fonts.0,
-                title_font: fonts.1,
+                serif_font: fonts.1,
                 mono_font: fonts.2,
             }
         } else {
@@ -105,7 +142,7 @@ impl Palette {
                 warn_ink: c(42., 1.0, 0.21),
                 scrim: hsla(30. / 360., 0.1, 0.08, 0.45),
                 ui_font: fonts.0,
-                title_font: fonts.1,
+                serif_font: fonts.1,
                 mono_font: fonts.2,
             }
         }

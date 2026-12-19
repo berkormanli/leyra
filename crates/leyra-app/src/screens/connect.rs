@@ -89,7 +89,7 @@ impl Render for ConnectView {
                 .border_color(p.line)
                 .bg(p.surface)
                 .shadow_lg()
-                .child(ui::badge("L", 40., cx).font_family(p.title_font))
+                .child(ui::badge("L", 40., cx))
                 .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).child("Where is your workspace?"))
                 .child(
                     v_flex()

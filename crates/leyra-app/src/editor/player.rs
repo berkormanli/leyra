@@ -83,7 +83,9 @@ thread_local! {
 
 /// Whether embeds can play inline here (otherwise the card opens the browser).
 pub fn supported() -> bool {
-    native::SUPPORTED
+    // On Linux only under X11: GPUI takes Wayland when WAYLAND_DISPLAY is set, which `main` clears
+    // unless LEYRA_WAYLAND=1. Without a player, embeds open in the browser.
+    native::SUPPORTED && (!cfg!(target_os = "linux") || std::env::var_os("WAYLAND_DISPLAY").is_none())
 }
 
 pub fn set_test_page(on: bool) {
@@ -140,6 +142,11 @@ pub fn play(owner: EntityId, block_id: &str, src: String, data_dir: Option<PathB
             .detach();
     }
     let Ok(parent) = parent else { return };
+    #[cfg(target_os = "linux")]
+    if let Err(e) = native::prepare(cx) {
+        with_live(|live| live.failed = Some(e));
+        return;
+    }
     let src = if TEST_PAGE.get() { native::TEST_SRC.to_string() } else { src };
     // Wheel steps the wrapper page reports (CSS px, down positive) become scroll events on the
     // page at the player box, as the browser scrolls the page when the iframe can't scroll. The
@@ -233,6 +240,9 @@ pub struct DebugState {
     pub placement: Option<Placement>,
     /// The webview's window region leaves its corners out but keeps its middle.
     pub rounded: Option<bool>,
+    /// Physical width and height the page itself is laid out at (WebKitGTK sizes its widget apart
+    /// from the window holding it).
+    pub page_size: Option<[i32; 2]>,
 }
 
 pub fn debug_state() -> Option<DebugState> {
@@ -250,6 +260,7 @@ pub fn debug_state() -> Option<DebugState> {
             webview_bounds: live.view.as_ref().and_then(|v| v.bounds()),
             placement: live.applied.clone(),
             rounded: live.view.as_ref().and_then(|v| v.rounded()),
+            page_size: live.view.as_ref().and_then(|v| v.page_size()),
         })
     })
 }
@@ -364,18 +375,84 @@ fn placement(target: &Target, occluders: &[Bounds<Pixels>], scale: f32, window_v
     Placement { bounds: [x, y, w, h], clip: (!whole).then_some((shown, holes)), visible: window_visible && !covered && w > 0 && h > 0, radius: (RADIUS * scale).round() as i32 }
 }
 
-/// The page the webview opens: the web's iframe, filling the view. The document itself is a tall
-/// scroller held in the middle: a wheel the iframe doesn't use chains to it (as it would to the
-/// web page), and each step is posted to the app and undone.
-fn wrapper_html(src: &str) -> String {
+/// The window region as rectangles (the X Shape extension takes these): the rounded box, cut to
+/// the shown part, minus the holes; rows with the same spans are merged.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn region_rects(p: &Placement) -> Vec<x11_rect::Rectangle> {
+    let [_, _, w, h] = p.bounds;
+    let r = p.radius.min(w / 2).min(h / 2).max(0);
+    let (shown, holes) = match &p.clip {
+        Some((shown, holes)) => (*shown, holes.as_slice()),
+        None => ([0, 0, w, h], &[][..]),
+    };
+    // How far the rounded corner pulls row `y` in from each side.
+    let inset = |y: i32| -> i32 {
+        let d = if y < r { r - y } else if y >= h - r { y - (h - r) + 1 } else { 0 };
+        if d == 0 { 0 } else { r - (((r * r - (d - 1) * (d - 1)) as f32).max(0.).sqrt().round() as i32).min(r) }
+    };
+    let spans = |y: i32| -> Vec<(i32, i32)> {
+        let i = inset(y);
+        let mut spans = vec![(i.max(shown[0]), (w - i).min(shown[2]))];
+        for hole in holes.iter().filter(|o| y >= o[1] && y < o[3]) {
+            spans = spans.into_iter().flat_map(|(a, b)| [(a, b.min(hole[0])), (a.max(hole[2]), b)]).collect();
+        }
+        spans.into_iter().filter(|(a, b)| b > a).collect()
+    };
+    let (top, bottom) = (shown[1].max(0), shown[3].min(h));
+    let mut out = vec![];
+    let mut run: Option<(i32, Vec<(i32, i32)>)> = None;
+    for y in top..=bottom {
+        let row = if y < bottom { spans(y) } else { vec![] };
+        if run.as_ref().is_some_and(|(_, prev)| *prev == row) {
+            continue;
+        }
+        if let Some((start, prev)) = run.take() {
+            out.extend(prev.iter().map(|&(a, b)| x11_rect::Rectangle { x: a as i16, y: start as i16, width: (b - a) as u16, height: (y - start) as u16 }));
+        }
+        run = Some((y, row));
+    }
+    out
+}
+
+/// The rectangle `region_rects` returns: X's own on Linux, the same fields elsewhere (tests).
+mod x11_rect {
+    #[cfg(target_os = "linux")]
+    pub use x11rb::protocol::xproto::Rectangle;
+    #[cfg(not(target_os = "linux"))]
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Rectangle {
+        pub x: i16,
+        pub y: i16,
+        pub width: u16,
+        pub height: u16,
+    }
+}
+
+
+/// The page the webview opens: the web's iframe, filling the view.
+///
+/// With `chained` (WebView2) the document itself is a tall scroller held in the middle: a wheel the
+/// iframe doesn't use chains to it (as it would to the web page), and each change is posted to the
+/// app as it happens (smooth or not); once scrolling has been idle for a moment it is moved back to
+/// the middle. WebKitGTK doesn't chain a wheel out of a frame that listens for wheels itself
+/// (YouTube's player does), so there the page doesn't scroll and every frame reports the wheels
+/// it leaves unused instead (`FORWARD_WHEEL_JS`).
+fn wrapper_html(src: &str, chained: bool) -> String {
     let src = src.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;");
+    if !chained {
+        return format!(
+            "<!doctype html><html><head><meta charset=\"utf-8\"><title>Embedded media</title><style>html,body{{margin:0;height:100%;overflow:hidden;\
+             background:#000}}iframe{{display:block;width:100%;height:100%;border:none}}</style></head><body><iframe title=\"Embedded media\" \
+             src=\"{src}\" allow=\"autoplay; encrypted-media; picture-in-picture; fullscreen\" allowfullscreen></iframe></body></html>"
+        );
+    }
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>Embedded media</title><style>html{{scrollbar-width:none;overflow-x:hidden;\
          overscroll-behavior:none;background:#000}}body{{margin:0;height:20000px}}iframe{{position:fixed;inset:0;display:block;width:100%;height:100%;\
          border:none}}</style></head><body><iframe title=\"Embedded media\" src=\"{src}\" \
          allow=\"autoplay; encrypted-media; picture-in-picture; fullscreen\" allowfullscreen></iframe><script>const MID=10000;scrollTo(0,MID);\
-         addEventListener('scroll',()=>{{const d=scrollY-MID;if(d){{scrollTo(0,MID);window.ipc&&window.ipc.postMessage('wheel:'+d)}}}},{{passive:true}});\
-         </script></body></html>"
+         let last=MID,idle=0;addEventListener('scroll',()=>{{const d=scrollY-last;last=scrollY;if(d&&window.ipc)window.ipc.postMessage('wheel:'+d);\
+         clearTimeout(idle);idle=setTimeout(()=>{{scrollTo(0,MID);last=MID}},200)}},{{passive:true}});</script></body></html>"
     )
 }
 
@@ -472,7 +549,7 @@ mod native {
 
     impl Webview {
         pub fn new(parent: RawWindowHandle, src: &str, data_dir: Option<PathBuf>, wheel: async_channel::Sender<f32>) -> Result<Self, String> {
-            let page = super::wrapper_html(src);
+            let page = super::wrapper_html(src, true);
             let mut context = wry::WebContext::new(data_dir);
             let view = WebViewBuilder::new_with_web_context(&mut context)
                 .with_https_scheme(true)
@@ -487,7 +564,7 @@ mod native {
                     Response::builder().status(status).header("Content-Type", "text/html; charset=utf-8").body(Cow::Owned(body.into_bytes())).unwrap_or_default()
                 })
                 .with_ipc_handler(move |request: Request<String>| {
-                    if let Some(dy) = request.body().strip_prefix("wheel:").and_then(|d| d.parse::<f32>().ok()) {
+                    if let Some(dy) = request.body().strip_prefix("wheel:").and_then(|d| d.parse::<f32>().ok()).filter(|d| d.is_finite()).map(|d| d.clamp(-2000., 2000.)) {
                         let _ = wheel.try_send(dy);
                     }
                 })
@@ -564,6 +641,11 @@ mod native {
         }
 
         /// Whether the window region leaves the corners out and keeps the middle.
+        /// WebView2 lays the page out at the controller's bounds.
+        pub fn page_size(&self) -> Option<[i32; 2]> {
+            self.bounds().map(|[_, _, w, h]| [w, h])
+        }
+
         pub fn rounded(&self) -> Option<bool> {
             let [_, _, w, h] = self.bounds()?;
             let hwnd = self.view.hwnd().0 as *mut c_void;
@@ -634,7 +716,295 @@ mod native {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+mod native {
+    //! WebKitGTK through wry, on X11: wry makes a plain X child window of ours and runs a GTK
+    //! window inside it, so GTK is started on first play and its loop is run alongside GPUI's while
+    //! a player exists. The child window is clipped with the X Shape extension (rounded corners,
+    //! the scrolled-away part, overlays). Under Wayland GPUI's surface can't hold another client's
+    //! window; `main` prefers X11 (XWayland) when both are there.
+
+    use std::borrow::Cow;
+    use std::cell::Cell;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use gpui_kit::App;
+    use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, WindowHandle, XlibWindowHandle};
+    use gtk::prelude::{Cast as _, GtkWindowExt as _, WidgetExt as _};
+    use webkit2gtk::{SettingsExt as _, WebContextExt as _, WebViewExt};
+    use wry::dpi::{PhysicalPosition, PhysicalSize};
+    use wry::http::{Request, Response};
+    use wry::{NewWindowResponse, Rect, WebViewBuilder, WebViewExtUnix as _};
+    use x11rb::connection::Connection as _;
+    use x11rb::protocol::shape::{self, ConnectionExt as _};
+    use x11rb::protocol::xproto::{ClipOrdering, ConnectionExt as _, Rectangle};
+    use x11rb::rust_connection::RustConnection;
+
+    use super::Placement;
+
+    pub const SUPPORTED: bool = true;
+    /// The app's own scheme: the offline test page.
+    const SCHEME: &str = "leyra://localhost/";
+    pub const TEST_SRC: &str = "leyra://localhost/test-player";
+    /// The player page's address. As on Windows it is https: YouTube refuses to play (error 153)
+    /// in a page that sends no referrer, and a `leyra:` page sends none. WebKit is handed the page
+    /// itself (`load_html` with this as its base), so nothing is fetched from it.
+    const PAGE: &str = "https://leyra.localhost/player";
+    /// Run in every frame (the provider's too): a wheel that the frame neither cancels nor can
+    /// scroll with is reported to the app, which scrolls the page (what chaining does in a browser).
+    /// WebKit also hands such a wheel to the parent frame, aimed at the `<iframe>`: that copy is
+    /// the inner frame's to report, so it is left alone.
+    const FORWARD_WHEEL_JS: &str = "(()=>{const h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.ipc;if(!h)return;\
+        const off=o=>o==='hidden'||o==='clip';\
+        const room=(el,dy)=>dy>0?el.scrollTop+el.clientHeight<el.scrollHeight-1:el.scrollTop>0;\
+        const can=(t,dy)=>{const d=document.documentElement,b=document.body;\
+        for(let el=t&&t.nodeType===1?t:t&&t.parentElement;el&&el!==d&&el!==b;el=el.parentElement){const o=getComputedStyle(el).overflowY;\
+        if((o==='auto'||o==='scroll')&&el.scrollHeight>el.clientHeight&&room(el,dy))return true}\
+        const ro=getComputedStyle(d).overflowY,bo=b?getComputedStyle(b).overflowY:'visible';\
+        const v=document.scrollingElement;return!!v&&!off(ro)&&!(ro==='visible'&&off(bo))&&room(v,dy)};\
+        addEventListener('wheel',e=>{if(e.defaultPrevented||e.ctrlKey||!e.deltaY||(e.target&&e.target.tagName==='IFRAME')||can(e.target,e.deltaY))return;\
+        const dy=e.deltaMode===1?e.deltaY*40:e.deltaMode===2?e.deltaY*innerHeight:e.deltaY;h.postMessage('wheel:'+dy)},{passive:true})})()";
+
+    static ALIVE: AtomicUsize = AtomicUsize::new(0);
+
+    thread_local! {
+        static GTK: Cell<Option<bool>> = const { Cell::new(None) };
+        static PUMPING: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub fn alive() -> usize {
+        ALIVE.load(Ordering::SeqCst)
+    }
+
+    pub fn foreground_window() -> usize {
+        x11rb::connect(None).ok().and_then(|(c, _)| c.get_input_focus().ok()?.reply().ok()).map(|f| f.focus as usize).unwrap_or(0)
+    }
+
+    /// Starts GTK (once) and runs its loop alongside GPUI's while a player exists.
+    pub fn prepare(cx: &mut App) -> Result<(), String> {
+        let ok = GTK.with(|g| match g.get() {
+            Some(ok) => ok,
+            None => {
+                let ok = gtk::init().is_ok();
+                g.set(Some(ok));
+                ok
+            }
+        });
+        if !ok {
+            return Err("The video player could not start (GTK)".into());
+        }
+        if !PUMPING.replace(true) {
+            cx.spawn(async move |cx| {
+                let timer = cx.background_executor().clone();
+                loop {
+                    let mut n = 0;
+                    while gtk::events_pending() && n < 200 {
+                        gtk::main_iteration_do(false);
+                        n += 1;
+                    }
+                    if alive() == 0 && !super::LIVE.with(|l| l.borrow().is_some()) {
+                        PUMPING.set(false);
+                        break;
+                    }
+                    timer.timer(Duration::from_millis(8)).await;
+                }
+            })
+            .detach();
+        }
+        Ok(())
+    }
+
+    /// GPUI's X11 window, as the Xlib handle wry asks for (the same X window id).
+    struct Parent(u32);
+    impl HasWindowHandle for Parent {
+        fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+            let raw = RawWindowHandle::Xlib(XlibWindowHandle::new(self.0 as _));
+            // SAFETY: the window outlives this call (the webview is built right away, on its thread).
+            Ok(unsafe { WindowHandle::borrow_raw(raw) })
+        }
+    }
+
+    pub struct Webview {
+        view: wry::WebView,
+        conn: RustConnection,
+        /// wry's X child window (the one that is shaped).
+        child: u32,
+        shown: bool,
+    }
+
+    fn children(conn: &RustConnection, window: u32) -> Vec<u32> {
+        conn.query_tree(window).ok().and_then(|c| c.reply().ok()).map(|t| t.children).unwrap_or_default()
+    }
+
+    impl Webview {
+        pub fn new(parent: RawWindowHandle, src: &str, data_dir: Option<PathBuf>, wheel: async_channel::Sender<f32>) -> Result<Self, String> {
+            let parent = match parent {
+                RawWindowHandle::Xcb(h) => h.window.get(),
+                RawWindowHandle::Xlib(h) => h.window as u32,
+                _ => return Err("Inline video needs X11 (the app runs under Wayland)".into()),
+            };
+            let (conn, _) = x11rb::connect(None).map_err(|e| format!("The video player could not start ({e})"))?;
+            let before = children(&conn, parent);
+            // WebKitGTK asks about the iframe's navigations too (WebView2 only the page's): the
+            // provider's own pages stay in the player.
+            let provider = origin_of(src);
+            let page = super::wrapper_html(src, false);
+            let mut context = wry::WebContext::new(data_dir);
+            let view = WebViewBuilder::new_with_web_context(&mut context)
+                .with_custom_protocol("leyra".into(), move |_, request: Request<Vec<u8>>| {
+                    let body = match request.uri().path() {
+                        "/test-player" => super::TEST_PLAYER_HTML.to_string(),
+                        _ => String::new(),
+                    };
+                    let status = if body.is_empty() { 404 } else { 200 };
+                    Response::builder().status(status).header("Content-Type", "text/html; charset=utf-8").body(Cow::Owned(body.into_bytes())).unwrap_or_default()
+                })
+                .with_initialization_script_for_main_only(FORWARD_WHEEL_JS, false)
+                .with_ipc_handler(move |request: Request<String>| {
+                    if let Some(dy) = request.body().strip_prefix("wheel:").and_then(|d| d.parse::<f32>().ok()).filter(|d| d.is_finite()).map(|d| d.clamp(-2000., 2000.)) {
+                        let _ = wheel.try_send(dy);
+                    }
+                })
+                .with_visible(false)
+                .with_focused(false)
+                .with_bounds(Rect { position: PhysicalPosition::new(0, 0).into(), size: PhysicalSize::new(1u32, 1u32).into() })
+                .with_background_color((0, 0, 0, 255))
+                .with_autoplay(true)
+                .with_navigation_handler(move |url| {
+                    let ours = url == PAGE || url.starts_with(SCHEME) || url == "about:blank" || provider.as_deref().is_some_and(|p| origin_of(&url).as_deref() == Some(p));
+                    if !ours {
+                        open_external(&url);
+                    }
+                    ours
+                })
+                .with_new_window_req_handler(|url, _| {
+                    open_external(&url);
+                    NewWindowResponse::Deny
+                })
+                .build_as_child(&Parent(parent))
+                .map_err(|e| format!("The video player could not start ({e})"))?;
+            // Each wheel step reaches the wrapper as one scroll, which it relays (as on Windows).
+            if let Some(settings) = WebViewExt::settings(&view.webview()) {
+                settings.set_enable_smooth_scrolling(false);
+                // With LEYRA_LOG set, the player's console (and the provider's) goes to stdout.
+                settings.set_enable_write_console_messages_to_stdout(std::env::var_os("LEYRA_LOG").is_some());
+            }
+            // One video at a time and no back/forward: WebKit's page and process caches would only
+            // keep its processes (and memory) around after the player is gone.
+            if let Some(context) = WebViewExt::context(&view.webview()) {
+                context.set_cache_model(webkit2gtk::CacheModel::DocumentViewer);
+            }
+            view.webview().load_html(&page, Some(PAGE));
+            let child = children(&conn, parent).into_iter().find(|w| !before.contains(w)).unwrap_or(0);
+            ALIVE.fetch_add(1, Ordering::SeqCst);
+            Ok(Webview { view, conn, child, shown: false })
+        }
+
+        pub fn apply(&mut self, p: &Placement) {
+            if !p.visible {
+                self.hide();
+                return;
+            }
+            // Shown first: showing queues a GTK layout, which sizes the GTK window from its own
+            // requested size, so that is set too (or the page keeps GTK's first 1x1 and paints nothing).
+            if !self.shown {
+                let _ = self.view.set_visible(true);
+                self.shown = true;
+            }
+            let [x, y, w, h] = p.bounds;
+            let _ = self.view.set_bounds(Rect { position: PhysicalPosition::new(x, y).into(), size: PhysicalSize::new(w.max(1) as u32, h.max(1) as u32).into() });
+            let webview = self.view.webview();
+            if let Some(window) = webview.toplevel().and_then(|t| t.downcast::<gtk::Window>().ok()) {
+                let scale = webview.scale_factor().max(1);
+                window.resize((w / scale).max(1), (h / scale).max(1));
+            }
+            if self.child != 0 {
+                let rects = super::region_rects(p);
+                let _ = self.conn.shape_rectangles(shape::SO::SET, shape::SK::BOUNDING, ClipOrdering::UNSORTED, self.child, 0, 0, &rects);
+                let _ = self.conn.flush();
+            }
+        }
+
+        pub fn hide(&mut self) {
+            if self.shown {
+                let _ = self.view.set_visible(false);
+                self.shown = false;
+            }
+        }
+
+        pub fn focus_parent(&self) {
+            let _ = self.view.focus_parent();
+        }
+
+        /// Physical x, y, width, height in the parent's client area.
+        pub fn bounds(&self) -> Option<[i32; 4]> {
+            let b = self.view.bounds().ok()?;
+            let p = b.position.to_physical::<i32>(1.);
+            let s = b.size.to_physical::<i32>(1.);
+            Some([p.x, p.y, s.width, s.height])
+        }
+
+        /// Whether the child's shape leaves the corners out and keeps the middle.
+        /// The WebKit widget's allocation (it stays 1x1, and paints nothing, until GTK lays it out).
+        pub fn page_size(&self) -> Option<[i32; 2]> {
+            let webview = self.view.webview();
+            let scale = webview.scale_factor().max(1);
+            Some([webview.allocated_width() * scale, webview.allocated_height() * scale])
+        }
+
+        pub fn rounded(&self) -> Option<bool> {
+            let [_, _, w, h] = self.bounds()?;
+            let rects = self.conn.shape_get_rectangles(self.child, shape::SK::BOUNDING).ok()?.reply().ok()?.rectangles;
+            let inside = |x: i32, y: i32| rects.iter().any(|r: &Rectangle| x >= r.x as i32 && y >= r.y as i32 && x < r.x as i32 + r.width as i32 && y < r.y as i32 + r.height as i32);
+            let corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)].iter().all(|&(x, y)| !inside(x, y));
+            Some(corners && inside(w / 2, h / 2))
+        }
+
+        /// Self-test on a virtual display only (LEYRA_SELFTEST_XTEST=1): moves the X pointer over
+        /// `at` (client coordinates of the app window) and turns the wheel with XTest.
+        pub fn test_wheel(&self, at: (i32, i32), notches: i32) -> usize {
+            use x11rb::protocol::xproto::{BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, MOTION_NOTIFY_EVENT};
+            use x11rb::protocol::xtest::ConnectionExt as _;
+            if std::env::var("LEYRA_SELFTEST_XTEST").as_deref() != Ok("1") || self.child == 0 {
+                return 0;
+            }
+            let conn = &self.conn;
+            let Some(tree) = conn.query_tree(self.child).ok().and_then(|c| c.reply().ok()) else { return 0 };
+            let Some(t) = conn.translate_coordinates(tree.parent, tree.root, at.0 as i16, at.1 as i16).ok().and_then(|c| c.reply().ok()) else { return 0 };
+            let _ = conn.xtest_fake_input(MOTION_NOTIFY_EVENT, 0, 0, tree.root, t.dst_x, t.dst_y, 0);
+            let button = if notches > 0 { 5 } else { 4 };
+            for _ in 0..notches.unsigned_abs() {
+                let _ = conn.xtest_fake_input(BUTTON_PRESS_EVENT, button, 0, tree.root, 0, 0, 0);
+                let _ = conn.xtest_fake_input(BUTTON_RELEASE_EVENT, button, 0, tree.root, 0, 0, 0);
+            }
+            let _ = conn.flush();
+            1
+        }
+    }
+
+    impl Drop for Webview {
+        fn drop(&mut self) {
+            ALIVE.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    fn open_external(url: &str) {
+        if url.starts_with("https://") || url.starts_with("http://") {
+            let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        }
+    }
+
+    /// `scheme://host[:port]` of an http(s) URL.
+    fn origin_of(url: &str) -> Option<String> {
+        let rest = url.strip_prefix("https://").map(|r| ("https", r)).or_else(|| url.strip_prefix("http://").map(|r| ("http", r)))?;
+        let host = rest.1.split(['/', '?', '#']).next().filter(|h| !h.is_empty())?;
+        Some(format!("{}://{}", rest.0, host.to_ascii_lowercase()))
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 mod native {
     //! No inline player on this platform yet: embeds open in the browser.
 
@@ -660,6 +1030,9 @@ mod native {
             Err("Inline video is not available on this platform".into())
         }
         pub fn rounded(&self) -> Option<bool> {
+            None
+        }
+        pub fn page_size(&self) -> Option<[i32; 2]> {
             None
         }
         pub fn test_wheel(&self, _: (i32, i32), _: i32) -> usize {
@@ -707,9 +1080,28 @@ mod tests {
     }
 
     #[test]
+    fn region_rects_round_the_corners_and_cut_holes() {
+        let inside = |rects: &[super::x11_rect::Rectangle], x: i32, y: i32| {
+            rects.iter().any(|r| x >= r.x as i32 && y >= r.y as i32 && x < r.x as i32 + r.width as i32 && y < r.y as i32 + r.height as i32)
+        };
+        let whole = Placement { bounds: [0, 0, 100, 50], clip: None, visible: true, radius: 4 };
+        let rects = super::region_rects(&whole);
+        assert!(!inside(&rects, 0, 0) && !inside(&rects, 99, 49) && inside(&rects, 50, 25) && inside(&rects, 0, 25) && inside(&rects, 4, 0));
+        let area: i32 = rects.iter().map(|r| r.width as i32 * r.height as i32).sum();
+        assert!(area > 100 * 50 - 30 && area < 100 * 50, "{area}");
+        // Top 10 px scrolled away, a popover over the middle.
+        let cut = Placement { clip: Some(([0, 10, 100, 50], vec![[20, 20, 40, 30]])), ..whole };
+        let rects = super::region_rects(&cut);
+        assert!(!inside(&rects, 50, 5) && !inside(&rects, 30, 25) && inside(&rects, 50, 25) && inside(&rects, 10, 25));
+    }
+
+
+    #[test]
     fn wrapper_escapes_the_src() {
-        let html = wrapper_html("https://x.dev/a?b=1&c=\"><script>");
-        assert!(html.contains("src=\"https://x.dev/a?b=1&amp;c=&quot;&gt;&lt;script&gt;\""));
-        assert!(html.contains("allowfullscreen"));
+        for chained in [true, false] {
+            let html = wrapper_html("https://x.dev/a?b=1&c=\"><script>", chained);
+            assert!(html.contains("src=\"https://x.dev/a?b=1&amp;c=&quot;&gt;&lt;script&gt;\""));
+            assert!(html.contains("allowfullscreen"));
+        }
     }
 }

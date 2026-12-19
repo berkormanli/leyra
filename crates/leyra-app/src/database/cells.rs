@@ -437,7 +437,7 @@ impl DatabaseSurface {
                     )
                     .child(
                         div().my(px(12.)).child(
-                            ui::text_input(&self.entry_title).appearance(false).disabled(!editable).text_size(px(28.)).line_height(px(38.)).h(px(44.)).font_weight(FontWeight::BOLD).font_family(p.title_font),
+                            ui::text_input(&self.entry_title).appearance(false).disabled(!editable).text_size(px(28.)).line_height(px(38.)).h(px(44.)).font_weight(FontWeight::BOLD),
                         ),
                     )
                     .child(v_flex().gap(px(2.)).children(self.properties().iter().enumerate().map(|(ix, prop)| {

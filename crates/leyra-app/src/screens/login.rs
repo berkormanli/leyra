@@ -204,7 +204,7 @@ impl Render for LoginView {
                     .border_color(p.line)
                     .bg(p.surface)
                     .shadow_lg()
-                    .child(ui::badge("L", 40., cx).font_family(p.title_font))
+                    .child(ui::badge("L", 40., cx))
                     .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).child(if mode == Mode::Register { "Create your account" } else { "Sign in to Leyra" }))
                     .child(tabs)
                     .when(mode == Mode::Register, |d| d.child(ui::field("Name", ui::text_input(&self.name), cx)))

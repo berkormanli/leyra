@@ -979,8 +979,9 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
         // HTML paste: what a browser, Word or Google Docs put on the clipboard (CF_HTML next to
         // the plain text), pasted with the real Ctrl+V; then Ctrl+C on a block with marks puts
         // CF_HTML back, which pastes as the same text. The user's clipboard is saved first and put
-        // back after (unless they copied something meanwhile).
-        #[cfg(windows)]
+        // back after (unless they copied something meanwhile). On Linux the same goes through the
+        // X11 clipboard's text/html target.
+        #[cfg(any(windows, target_os = "linux"))]
         {
             use crate::os_clipboard;
             let mut saved = os_clipboard::save();
@@ -1321,6 +1322,11 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
             expect!("play creates exactly one webview, placed over the block", 30, |_: &mut LeyraApp, window: &mut Window, _| player_over(&a, window.scale_factor()));
             expect!("starting the player leaves the foreground window alone", 1, |_: &mut LeyraApp, _, _| {
                 (player::foreground_window() == foreground, format!("foreground {:#x} → {:#x}", foreground, player::foreground_window()))
+            });
+            expect!("the page in the player is laid out at the player's size", 10, |_: &mut LeyraApp, _, _| {
+                let s = player::debug_state();
+                let (page, bounds) = (s.as_ref().and_then(|s| s.page_size), s.as_ref().and_then(|s| s.webview_bounds));
+                (page.is_some() && page == bounds.map(|[_, _, w, h]| [w, h]), format!("page {page:?}, webview {bounds:?}"))
             });
             shot!("embed-playing");
             // The second embed is right below the first, still (at least partly) in view.

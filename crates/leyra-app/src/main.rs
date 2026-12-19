@@ -39,6 +39,9 @@ use connection::{Mode, Paths};
 use store::Prefs;
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    prefer_x11();
+    StderrLog::install();
     let args: Vec<String> = std::env::args().collect();
     let has = |f: &str| args.iter().any(|a| a == f);
     let value = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).cloned();
@@ -79,3 +82,45 @@ fn main() {
     });
     connection::stop_local();
 }
+
+/// Inline videos (editor/player.rs) put a WebKitGTK view inside the app's window, which X11 allows
+/// and Wayland doesn't (one client can't place its surface in another's). So on a Wayland desktop
+/// that also offers X11 (XWayland, as GNOME and KDE do) the app runs on X11, and so does GTK.
+/// `LEYRA_WAYLAND=1` keeps Wayland (embeds then open in the browser).
+#[cfg(target_os = "linux")]
+fn prefer_x11() {
+    let wayland_wanted = std::env::var("LEYRA_WAYLAND").as_deref() == Ok("1");
+    if !wayland_wanted && std::env::var_os("DISPLAY").is_some() {
+        // SAFETY: the first thing `main` does, before any other thread exists.
+        unsafe {
+            std::env::remove_var("WAYLAND_DISPLAY");
+            std::env::set_var("GDK_BACKEND", "x11");
+        }
+    }
+}
+
+/// GPUI's own messages (renderer, platform) on stderr when `LEYRA_LOG` names a level (`info`,
+/// `debug`, ...); off otherwise.
+struct StderrLog(log::LevelFilter);
+
+impl StderrLog {
+    fn install() {
+        let Some(level) = std::env::var("LEYRA_LOG").ok().and_then(|l| l.parse::<log::LevelFilter>().ok()) else { return };
+        if log::set_boxed_logger(Box::new(StderrLog(level))).is_ok() {
+            log::set_max_level(level);
+        }
+    }
+}
+
+impl log::Log for StderrLog {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= self.0
+    }
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            eprintln!("[{} {}] {}", record.level(), record.target(), record.args());
+        }
+    }
+    fn flush(&self) {}
+}
+
