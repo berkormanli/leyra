@@ -418,6 +418,9 @@ mod tests {
 
     fn state() -> AppState {
         let mut config = crate::config::Config::from_env();
+        // These check the SQLite FTS5 index, whatever services the environment names.
+        config.postgres_url = None;
+        config.search.meili_host = None;
         config.db_path = ":memory:".into();
         config.storage.driver = "memory".into();
         AppState::new(config).unwrap()

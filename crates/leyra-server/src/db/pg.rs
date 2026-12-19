@@ -81,6 +81,14 @@ impl PgConn {
 }
 
 fn migrate(client: &mut Client) -> anyhow::Result<()> {
+    // One server migrates at a time (two starting together would race to create the schema).
+    client.batch_execute("SELECT pg_advisory_lock(7461721)")?;
+    let out = migrate_locked(client);
+    client.batch_execute("SELECT pg_advisory_unlock(7461721)")?;
+    out
+}
+
+fn migrate_locked(client: &mut Client) -> anyhow::Result<()> {
     client.batch_execute(&format!(
         "SET client_min_messages = warning; CREATE TABLE IF NOT EXISTS \"{TRACKING_TABLE}\" (\"name\" text PRIMARY KEY, \"applied_at\" timestamptz NOT NULL DEFAULT now())"
     ))?;
