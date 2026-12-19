@@ -56,7 +56,7 @@
           </a>
         </div>
         <ul class="hero-facts" aria-label="At a glance">
-          <li>Real-time sync with Yjs CRDTs</li>
+          <li>Real-time sync with CRDTs</li>
           <li>Works offline</li>
           <li>Desktop app and server in Rust</li>
         </ul>
@@ -116,7 +116,7 @@
             <li><b>Ten block types</b>, from paragraphs and to-dos to embeds, file uploads and inline databases</li>
             <li><b>Inline formatting</b> with a floating toolbar: bold, italic, code, strikethrough and links</li>
             <li><b>Page history</b> with automatic versions and manual save points you can restore</li>
-            <li><b>Markdown in and out</b>: import when creating a page, export any page as <code>.md</code></li>
+            <li><b>Markdown in and out</b>: pasted Markdown turns into blocks, and any page exports as <code>.md</code></li>
           </ul>
           <div class="window" aria-label="Example: the slash menu">
             <div class="window-bar"><b>Roadmap</b></div>
@@ -174,12 +174,12 @@
     <div class="wrap">
       <div class="section-head">
         <h2 id="sync-title">How an edit gets from your keyboard to everyone else</h2>
-        <p>Every page is a Yjs document. The server stores it as a stream of small binary updates and folds them into snapshots.</p>
+        <p>Every page is a CRDT document. The server stores it as a stream of small binary updates and folds them into snapshots.</p>
       </div>
       <ol class="flow">
         <li>
           <h3>You type</h3>
-          <p>The change goes into the page's Yjs document in the app right away. No waiting on the network.</p>
+          <p>The change goes into the app's copy of the page right away. No waiting on the network.</p>
         </li>
         <li>
           <h3>Saved on your device</h3>
@@ -199,12 +199,12 @@
         </li>
         <li>
           <h3>Indexed for search</h3>
-          <p>A <code>page.changed</code> event reindexes the page, in SQLite FTS5 or Meilisearch, after a 2 s debounce.</p>
+          <p>A <code>page.changed</code> event reindexes the page after a 2 s debounce, in SQLite's full-text index.</p>
         </li>
       </ol>
       <p class="flow-note">
         When you reconnect after working offline, the server sends its state vector and the app replies with only the updates the
-        server is missing. Concurrent edits to the same page merge the way Yjs always merges them: nobody's work is thrown away.
+        server is missing. Concurrent edits to the same page merge on their own, and nobody's work is thrown away.
       </p>
     </div>
   </section>
@@ -227,12 +227,12 @@
         </div>
         <div class="cap">
           <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>File uploads</h3>
-          <p>Files are kept on the server's disk, or go straight from the app to MinIO or any S3 bucket. Abandoned uploads are cleaned up hourly.</p>
+          <p>Files are kept on the server's disk. Point the server at MinIO or any S3 bucket and they go straight there instead. Abandoned uploads are cleaned up hourly.</p>
           <a href="docs/search-and-files.html#files">How uploads work</a>
         </div>
         <div class="cap">
           <h3><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Sign-in your way</h3>
-          <p>Email and password or magic links. Short-lived access tokens, rotating refresh tokens, and a whole session family revoked if one is reused.</p>
+          <p>Email and password, or magic links once the server can send mail. Short-lived access tokens, rotating refresh tokens, and a whole session family revoked if one is reused.</p>
           <a href="docs/workspaces-and-permissions.html#authentication">Authentication</a>
         </div>
         <div class="cap">
@@ -333,10 +333,10 @@
   <section class="section" id="self-host" aria-labelledby="self-host-title">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="self-host-title">One server process, on SQLite or on your stack</h2>
+        <h2 id="self-host-title">One server process. Everything else is optional.</h2>
         <p>
-          The server needs nothing else to run: SQLite holds the data and the search index, and files go to disk. The Docker Compose stack
-          runs the same server on Postgres, Meilisearch and MinIO, and applies migrations at startup.
+          The server needs nothing else to run: SQLite holds the data and the search index, and files go to disk. If you'd rather run it on
+          Postgres, Meilisearch and MinIO, the Docker Compose stack does that, and applies migrations at startup.
         </p>
       </div>
       <div class="selfhost">
@@ -344,6 +344,8 @@
           <div class="terminal">
             <div class="code-title">Terminal</div>
             <pre><code><span class="c-prompt">$ </span>git clone https://github.com/berkormanli/leyra.git &amp;&amp; cd leyra
+<span class="c-prompt">$ </span>cargo run --release -p leyra-server
+<span class="c-out c-dim"># on SQLite, port 3000. Or the full stack:</span>
 <span class="c-prompt">$ </span>cp infra/.env.example infra/.env
 <span class="c-prompt">$ </span>docker compose -f infra/docker-compose.yml --env-file infra/.env up -d --build
 <span class="c-out c-dim"># server, postgres, meilisearch, minio, mailhog</span>
@@ -356,13 +358,13 @@
           </div>
         </div>
         <table class="ports">
-          <caption>What ends up running</caption>
+          <caption>What the Compose stack runs</caption>
           <tbody>
             <tr><td>Leyra server: REST API and sync WebSocket</td><td>:3000</td></tr>
-            <tr><td>PostgreSQL</td><td>:5432</td></tr>
-            <tr><td>Meilisearch</td><td>:7700</td></tr>
-            <tr><td>MinIO API and console</td><td>:9000 / :9001</td></tr>
-            <tr><td>MailHog, for magic-link emails</td><td>:8025</td></tr>
+            <tr><td>PostgreSQL, in place of SQLite</td><td>:5432</td></tr>
+            <tr><td>Meilisearch, in place of SQLite search</td><td>:7700</td></tr>
+            <tr><td>MinIO, in place of files on disk</td><td>:9000 / :9001</td></tr>
+            <tr><td>MailHog, to catch outgoing mail</td><td>:8025</td></tr>
           </tbody>
         </table>
       </div>
@@ -378,7 +380,7 @@
       <ul class="stack">
         <li>GPUI<span>desktop app</span></li>
         <li>axum<span>server</span></li>
-        <li>Yjs (yrs)<span>CRDT sync</span></li>
+        <li>yrs<span>CRDT sync</span></li>
         <li>SQLite + FTS5<span>storage and search</span></li>
         <li>PostgreSQL<span>optional storage</span></li>
         <li>Meilisearch<span>optional search</span></li>

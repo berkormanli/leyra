@@ -57,19 +57,24 @@
 <h2 id="what-s-included">What's included<a class="anchor" href="#what-s-included" aria-label="Link to this section">#</a></h2>
 <ul>
   <li><strong>A desktop app</strong> for Windows, macOS and Linux that runs its own server on your computer, or connects to a server your team shares.</li>
-  <li><strong>Block editor</strong> with a slash menu, Markdown shortcuts, inline formatting, drag and drop, undo and redo, smart paste, and Markdown import and export.</li>
-  <li><strong>Real-time collaboration</strong> over Yjs and WebSocket, with presence, and offline editing from a copy of each page kept on disk.</li>
+  <li><strong>Block editor</strong> with a slash menu, Markdown shortcuts, inline formatting, drag and drop, undo and redo, smart paste, and Markdown export.</li>
+  <li><strong>Real-time collaboration</strong> over a WebSocket, with presence, and offline editing from a copy of each page kept on disk.</li>
   <li><strong>Workspaces</strong> with five roles, guest access to single pages or databases, trash, page history, templates and an audit log.</li>
   <li><strong>Databases</strong> with ten property types, filters, sorts, grouping and saved views.</li>
-  <li><strong>Search</strong> across pages and database entries, on SQLite FTS5 or Meilisearch, filtered by permissions.</li>
-  <li><strong>File uploads</strong> to the server's disk, or to MinIO or any S3-compatible store, through signed URLs.</li>
+  <li><strong>Search</strong> across pages and database entries, filtered by permissions.</li>
+  <li><strong>File uploads</strong> to the server's disk, through signed URLs.</li>
   <li><strong>Automations</strong> that react to entry changes, and <strong>plugins</strong> that run as sandboxed WebAssembly.</li>
 </ul>
+<p>
+  All of this runs on one server process and a SQLite file. PostgreSQL, Meilisearch, MinIO or S3, and an SMTP server are optional: the
+  server can use them in place of SQLite, its built-in search and files on disk, and it needs SMTP only to send magic links and
+  automation emails. See <a href="deployment.html">Deploy with Docker</a> and <a href="configuration.html">Configuration</a>.
+</p>
 
 <h2 id="how-it-fits-together">How it fits together<a class="anchor" href="#how-it-fits-together" aria-label="Link to this section">#</a></h2>
 <p>
-  Leyra is written in Rust, in three crates. <code>leyra-shared</code> holds the model both sides use: blocks, Yjs documents, the sync
-  protocol and the database engine. <code>leyra-server</code> is one process that serves the REST API and the sync WebSocket. By default
+  Leyra is written in Rust, in three crates. <code>leyra-shared</code> holds the model both sides use: blocks, page documents (CRDTs, on
+  <code>yrs</code>), the sync protocol and the database engine. <code>leyra-server</code> is one process that serves the REST API and the sync WebSocket. By default
   it keeps everything in a SQLite file and needs nothing else. <code>leyra-app</code> is the desktop app, built with GPUI, and it is
   Leyra's frontend. It either runs the server in-process on this computer, fully offline, or connects to a server over the network.
 </p>
@@ -115,7 +120,7 @@
 <h2 id="where-to-go-next">Where to go next<a class="anchor" href="#where-to-go-next" aria-label="Link to this section">#</a></h2>
 <div class="grid-links">
   <a href="quick-start.html"><b>Quick start</b><span>Run the desktop app or the server from source and sign in, in about five minutes.</span></a>
-  <a href="deployment.html"><b>Deploy with Docker</b><span>Run the server on Postgres, Meilisearch and MinIO with Docker Compose.</span></a>
+  <a href="deployment.html"><b>Deploy with Docker</b><span>Run a shared server, optionally on Postgres, Meilisearch and MinIO, with Docker Compose.</span></a>
   <a href="editor.html"><b>Use the editor</b><span>Blocks, slash commands, Markdown shortcuts and keyboard shortcuts.</span></a>
   <a href="api.html"><b>REST API</b><span>Every endpoint, the role it needs, and how errors look.</span></a>
   <a href="plugins.html"><b>Write a plugin</b><span>The WebAssembly ABI, the manifest and the sandbox limits.</span></a>
