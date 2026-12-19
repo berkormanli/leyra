@@ -7,9 +7,9 @@ name: rust
 on:
   push:
     branches: [main, master, rust-port]
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml"]
+    paths: ["crates/**", "infra/Dockerfile", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml"]
   pull_request:
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml"]
+    paths: ["crates/**", "infra/Dockerfile", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml"]
   workflow_dispatch:
 
 permissions:
@@ -98,6 +98,37 @@ jobs:
           name: selftest-macos
           path: out/
           if-no-files-found: ignore
+
+  docker:
+    # The server image (infra/Dockerfile, without the web app, which is built from pulsar-hub by
+    # image.yml): build it, start it, register an account and read it back over the API.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the server image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/Dockerfile
+          target: server
+          load: true
+          tags: leyra-server:ci
+          cache-from: type=gha,scope=leyra-server-ci
+          cache-to: type=gha,mode=max,scope=leyra-server-ci
+      - name: Start it and use the API
+        run: |
+          docker run -d --name leyra -p 3000:3000 -e JWT_SECRET=ci-secret -e STORAGE_DRIVER=disk leyra-server:ci
+          for i in $(seq 1 30); do curl -fsS http://localhost:3000/health && break; sleep 1; done
+          curl -fsS -X POST http://localhost:3000/api/v1/auth/register -H 'content-type: application/json' \
+            -H 'x-leyra-client: 1' -d '{"email":"ci@example.com","password":"ci-password-123","name":"CI"}' -o reg.json
+          token=$(python3 -c 'import json; print(json.load(open("reg.json"))["token"])')
+          curl -fsS http://localhost:3000/api/v1/auth/me -H "authorization: Bearer $token" -H 'x-leyra-client: 1'
+          test "$(docker inspect -f '{{.State.Health.Status}}' leyra)" != unhealthy
+      - name: Server log
+        if: always()
+        run: docker logs leyra || true
 
   linux:
     runs-on: ubuntu-24.04
