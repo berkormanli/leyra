@@ -26,7 +26,9 @@ env:
 jobs:
   bun-services:
     # The server on the Bun deployment's own services (infra/docker-compose.yml): Postgres 16 with
-    # packages/db's migrations, and Meilisearch v1.8. The Bun backend's test suite runs against it.
+    # packages/db's migrations, Meilisearch v1.8 and MinIO. The Bun backend's test suite runs
+    # against it (its file tests on the memory driver, whose signed URLs they check; the S3 driver
+    # has its own test against MinIO).
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     services:
@@ -44,11 +46,21 @@ jobs:
           MEILI_NO_ANALYTICS: "true"
           MEILI_MASTER_KEY: devkey
         ports: ["7700:7700"]
+      minio:
+        image: bitnamilegacy/minio:2025.5.24
+        env:
+          MINIO_ROOT_USER: minio
+          MINIO_ROOT_PASSWORD: minio123
+          MINIO_DEFAULT_BUCKETS: files
+        ports: ["9000:9000"]
+        options: >-
+          --health-cmd "curl -f http://localhost:9000/minio/health/live" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DRIZZLE_DATABASE_URL: postgres://postgres:postgres@localhost:5432/leyra
       LEYRA_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/leyra
       MEILI_HOST: http://localhost:7700
       MEILI_MASTER_KEY: devkey
+      LEYRA_TEST_S3_ENDPOINT: http://localhost:9000
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master

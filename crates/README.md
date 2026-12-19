@@ -26,7 +26,8 @@ so nothing else has to run. To run on the Bun deployment's services instead, bui
 `runMigrations` does (same tracking table), so it also runs on a database the Bun server made. The
 desktop app's own local server always uses SQLite.
 
-Other differences from the Bun version: disk storage by default (S3/MinIO still supported); plugins
+Files go to disk by default; a `bun-services` build defaults to S3/MinIO like the Bun server
+(`STORAGE_DRIVER` chooses either way). Plugins
 (the same .wasm modules) run in wasmi on their own thread instead of a Bun Worker. Desktop:
 no native title bar. HTML paste/copy goes through the system clipboard (CF_HTML on Windows, the X11
 `text/html` target, the pasteboard's `public.html` on macOS). Video embeds play inline in a web view

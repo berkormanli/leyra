@@ -416,4 +416,39 @@ mod tests {
         assert!(url.contains("X-Amz-Expires=600"));
         assert!(!s.serves_blobs());
     }
+
+    /// Against a real MinIO (CI's `bun-services` job sets `LEYRA_TEST_S3_ENDPOINT`, with
+    /// infra/docker-compose.yml's credentials and bucket): a browser uploads and downloads through
+    /// the signed URLs, the server sees and deletes the object, a changed signature is refused.
+    #[tokio::test]
+    async fn s3_driver_works_against_minio() {
+        let Ok(endpoint) = std::env::var("LEYRA_TEST_S3_ENDPOINT") else { return };
+        let mut c = config("s3", PathBuf::new());
+        c.endpoint = endpoint.clone();
+        c.public_endpoint = endpoint;
+        let s = Storage::new(&c).unwrap();
+        assert!(s.healthy().await);
+        let key = format!("ws/{}/a b.txt", crate::db::new_id());
+        assert!(!s.exists(&key).await.unwrap());
+        let put = s.presign("", &key, "PUT", 60, Some("text/plain"));
+        let get = s.presign("", &key, "GET", 60, None);
+        let status = tokio::task::spawn_blocking(move || ureq::put(&put).set("content-type", "text/plain").send_bytes(b"hello minio").map(|r| r.status()))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(status, 200);
+        assert!(s.exists(&key).await.unwrap());
+        let (body, refused) = tokio::task::spawn_blocking(move || {
+            let body = ureq::get(&get).call().unwrap().into_string().unwrap();
+            let bad = get.replace("X-Amz-Signature=", "X-Amz-Signature=0");
+            let refused = matches!(ureq::get(&bad).call(), Err(ureq::Error::Status(403, _)));
+            (body, refused)
+        })
+        .await
+        .unwrap();
+        assert_eq!(body, "hello minio");
+        assert!(refused, "a changed signature must be refused");
+        s.delete(&key).await.unwrap();
+        assert!(!s.exists(&key).await.unwrap());
+    }
 }

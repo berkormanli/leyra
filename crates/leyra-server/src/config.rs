@@ -3,7 +3,8 @@
 //!
 //! - `LEYRA_DATA_DIR` (default `./leyra-data`): database file and uploaded files.
 //! - `LEYRA_DB` (default `<data dir>/leyra.db`, `:memory:` for tests).
-//! - `STORAGE_DRIVER`: `disk` (default, files under `<data dir>/files`), `memory` or `s3`.
+//! - `STORAGE_DRIVER`: `disk` (files under `<data dir>/files`), `memory` or `s3`. The default is
+//!   `disk`, or `s3` (the Bun server's default, MinIO) in a `bun-services` build.
 //! - `DRIZZLE_DATABASE_URL` / `POSTGRES_URL`: when set (and built with the `postgres` feature), the
 //!   Bun version's Postgres database instead of SQLite.
 //! - `MEILI_HOST`, `MEILI_MASTER_KEY`: when `MEILI_HOST` is set (and built with the `meilisearch`
@@ -158,7 +159,7 @@ impl Config {
                 from: string("MAIL_FROM", "Leyra <no-reply@leyra.local>"),
             },
             storage: StorageConfig {
-                driver: string("STORAGE_DRIVER", "disk"),
+                driver: string("STORAGE_DRIVER", if cfg!(feature = "bun-services") { "s3" } else { "disk" }),
                 dir: var("LEYRA_FILES_DIR").map(PathBuf::from).unwrap_or_else(|| data_dir.join("files")),
                 public_endpoint: var("MINIO_PUBLIC_ENDPOINT").unwrap_or_else(|| endpoint.clone()),
                 endpoint,
