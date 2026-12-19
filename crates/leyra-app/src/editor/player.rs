@@ -79,6 +79,8 @@ thread_local! {
     static TEST_PAGE: Cell<bool> = const { Cell::new(false) };
     /// Wheel steps handed from the player to the page so far (the self-test counts them).
     static WHEEL_RELAYED: Cell<u64> = const { Cell::new(0) };
+    /// The relayed steps' CSS px, summed (down positive), for the self-test's details.
+    static WHEEL_PX: Cell<f32> = const { Cell::new(0.) };
 }
 
 /// Whether embeds can play inline here (otherwise the card opens the browser).
@@ -161,6 +163,7 @@ pub fn play(owner: EntityId, block_id: &str, src: String, data_dir: Option<PathB
                 let event = ScrollEvent { position, delta: ScrollDelta::Pixels(point(px(0.), px(-dy))), ..Default::default() };
                 window.dispatch_event(PlatformInput::Scroll(event), cx);
                 WHEEL_RELAYED.set(WHEEL_RELAYED.get() + 1);
+                WHEEL_PX.set(WHEEL_PX.get() + dy);
             });
         }
     })
@@ -211,6 +214,11 @@ pub fn alive() -> usize {
 /// Wheel steps the player has handed to the page so far.
 pub fn wheel_relayed() -> u64 {
     WHEEL_RELAYED.get()
+}
+
+/// The CSS px of those steps, summed (down positive).
+pub fn wheel_relayed_px() -> f32 {
+    WHEEL_PX.get()
 }
 
 /// Self-test: turns the mouse wheel over the playing video by `notches` (positive = toward the
