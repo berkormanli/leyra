@@ -1270,7 +1270,9 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
         // of the provider. For memory measurements, LEYRA_SELFTEST_EMBED=play (that page) or =real
         // (the provider) leaves a video playing at the end; =skip never plays one.
         let leave_playing = std::env::var("LEYRA_SELFTEST_EMBED").unwrap_or_default();
-        if player::supported() && leave_playing != "skip" {
+        // Run as its own boxed future: in a debug build every local of this (long) async block takes
+        // stack in its one poll frame, and the main thread's stack is small.
+        if player::supported() && leave_playing != "skip" { Box::pin(async {
             player::set_test_page(leave_playing != "real");
             // The previous steps reconnected the app: open the page again and wait for its editor.
             act!(|app: &mut LeyraApp, window, cx| {
@@ -1326,6 +1328,50 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
             with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| e.play_embed(&b2, window, cx));
             let b2 = b.clone();
             expect!("starting a second embed replaces the first (still one webview)", 30, |_: &mut LeyraApp, window: &mut Window, _| player_over(&b2, window.scale_factor()));
+            expect!("the video has the iframe's rounded corners (window region)", 5, |_: &mut LeyraApp, _, _| {
+                let s = player::debug_state();
+                let rounded = s.as_ref().and_then(|s| s.rounded);
+                (rounded == Some(true), format!("rounded {rounded:?}, radius {:?}", s.and_then(|s| s.placement).map(|p| p.radius)))
+            });
+            // A tooltip over the video is drawn on top of it (cut out), as a browser's is over an
+            // iframe: hover the block's drag handle, just left of the player (the tooltip opens
+            // below-right of the pointer). The pointer is moved by an app event, not the real one.
+            let mut tip_shown = false;
+            for dx in [17., 11., 23., 29., 6.] {
+                let Some(at) = player::box_bounds(&b) else { break };
+                let position = point(at.left() - px(dx), at.top() + px(14.));
+                let _ = cx.update(|window, cx| window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() }), cx));
+                exec.timer(Duration::from_millis(1200)).await;
+                tip_shown = player::debug_state().and_then(|s| s.placement).and_then(|p| p.clip).is_some_and(|(_, holes)| !holes.is_empty());
+                if tip_shown {
+                    break;
+                }
+            }
+            expect!("a tooltip over the playing video is drawn on top of it (cut out)", 1, move |_: &mut LeyraApp, _, _| {
+                (tip_shown, format!("{:?}", player::debug_state().and_then(|s| s.placement).and_then(|p| p.clip)))
+            });
+            shot!("embed-tooltip");
+            let _ = cx.update(|window, cx| window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: point(px(600.), px(14.)), ..Default::default() }), cx));
+            expect!("…and the cut-out goes when the tooltip does", 5, |_: &mut LeyraApp, _, _| {
+                let p = player::debug_state().and_then(|s| s.placement);
+                (p.as_ref().is_some_and(|p| p.visible && p.clip.as_ref().is_none_or(|(_, holes)| holes.is_empty())), format!("{p:?}"))
+            });
+            // A wheel over the video scrolls the page (the iframe can't scroll, so the browser
+            // chains it to the page). The turn goes to the player's own windows as messages.
+            let before = this.update(cx, |app: &mut LeyraApp, cx| page_of(app, cx).map(|p| p.read(cx).scroll.offset().y)).ok().flatten();
+            let relayed = player::wheel_relayed();
+            let took = player::test_wheel(1);
+            expect!("the mouse wheel over the playing video scrolls the page", 10, move |app: &mut LeyraApp, _, cx| {
+                let now = page_of(app, cx).map(|p| p.read(cx).scroll.offset().y);
+                let moved = before.zip(now).map(|(b, n)| b - n);
+                let steps = player::wheel_relayed() - relayed;
+                (steps > 0 && moved.is_some_and(|m| m > px(0.)), format!("{took} input windows, {steps} steps relayed, page moved down {moved:?}"))
+            });
+            player::test_wheel(-1);
+            expect!("…and turning it back scrolls the page back up", 10, move |app: &mut LeyraApp, _, cx| {
+                let now = page_of(app, cx).map(|p| p.read(cx).scroll.offset().y);
+                (now.is_some() && now == before, format!("offset {now:?}, was {before:?}"))
+            });
             // Overlays are drawn by the app, under the native view: it is cut out where they are.
             act!(|_: &mut LeyraApp, _, cx| ui::toast::info(cx, "A toast over the video"));
             expect!("a toast over the playing video is cut out of it", 5, |_: &mut LeyraApp, _, _| {
@@ -1390,7 +1436,7 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
                 let a = first.clone();
                 with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| e.play_embed(&a, window, cx));
             }
-        }
+        }).await; }
 
         let passed = checks.iter().filter(|c| c["ok"] == true).count();
         let report = json!({ "passed": passed, "failed": checks.len() - passed, "seconds": started.elapsed().as_secs_f32(), "checks": checks });

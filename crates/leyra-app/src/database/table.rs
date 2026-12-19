@@ -42,7 +42,7 @@ pub struct DraggedColumn {
 impl Render for DraggedColumn {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *cx.look();
-        div().px_2().py_1().rounded(px(6.)).bg(p.surface).border_1().border_color(p.line).shadow_md().text_size(px(13.)).text_color(p.ink).child(self.name.clone())
+        div().px_2().py_1().rounded(px(6.)).bg(p.surface).border_1().border_color(p.line).shadow_md().text_size(px(13.)).text_color(p.ink).child(self.name.clone()).relative().child(crate::ui::occluder())
     }
 }
 

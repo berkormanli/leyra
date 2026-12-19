@@ -14,6 +14,11 @@
 //!   applies them in its paint, which runs after every prepaint, deferred overlays included. The
 //!   webview gets the box's bounds and a window region leaving out what is scrolled away or
 //!   covered; a frame without the box destroys it. Minimizing the window hides it.
+//!
+//! Like the iframe it stands for, the player has 4 px rounded corners (the window region), and a
+//! wheel over it scrolls the page once the player itself can't scroll: the wrapper page is
+//! scrollable, so the browser chains the iframe's scroll to it, and it reports each step to the
+//! app (IPC), which hands it to the page as a scroll event.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -40,7 +45,12 @@ pub struct Placement {
     pub clip: Option<([i32; 4], Vec<[i32; 4]>)>,
     /// False while the window is minimized or something covers the whole visible part.
     pub visible: bool,
+    /// Corner radius (Embed.svelte's iframe: 4px), physical pixels.
+    pub radius: i32,
 }
+
+/// Embed.svelte: `iframe { border-radius: 4px }`.
+const RADIUS: f32 = 4.;
 
 struct Target {
     bounds: Bounds<Pixels>,
@@ -67,6 +77,8 @@ thread_local! {
     static OBSERVING: Cell<bool> = const { Cell::new(false) };
     /// Self-test: the iframe loads a page the app serves instead of the provider (offline).
     static TEST_PAGE: Cell<bool> = const { Cell::new(false) };
+    /// Wheel steps handed from the player to the page so far (the self-test counts them).
+    static WHEEL_RELAYED: Cell<u64> = const { Cell::new(0) };
 }
 
 /// Whether embeds can play inline here (otherwise the card opens the browser).
@@ -129,13 +141,30 @@ pub fn play(owner: EntityId, block_id: &str, src: String, data_dir: Option<PathB
     }
     let Ok(parent) = parent else { return };
     let src = if TEST_PAGE.get() { native::TEST_SRC.to_string() } else { src };
+    // Wheel steps the wrapper page reports (CSS px, down positive) become scroll events on the
+    // page at the player box, as the browser scrolls the page when the iframe can't scroll. The
+    // relay ends when the webview (which owns the sender) is dropped.
+    let (wheel_tx, wheel_rx) = async_channel::unbounded::<f32>();
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        while let Ok(dy) = wheel_rx.recv().await {
+            let at = with_live(|live| live.target.as_ref().map(|t| t.bounds.center()).or_else(|| live.applied.as_ref().map(|_| Point::default()))).flatten();
+            let _ = cx.update_window(handle, |_, window, cx| {
+                let position = at.filter(|p| *p != Point::default()).unwrap_or_else(|| window.mouse_position());
+                let event = ScrollEvent { position, delta: ScrollDelta::Pixels(point(px(0.), px(-dy))), ..Default::default() };
+                window.dispatch_event(PlatformInput::Scroll(event), cx);
+                WHEEL_RELAYED.set(WHEEL_RELAYED.get() + 1);
+            });
+        }
+    })
+    .detach();
     cx.spawn(async move |cx| {
         // Built here, outside any update: WebView2's setup pumps window messages while it waits.
         let wanted = LIVE.with(|l| l.borrow().as_ref().is_some_and(|l| l.generation == generation));
         if !wanted {
             return;
         }
-        let built = native::Webview::new(parent, &src, data_dir);
+        let built = native::Webview::new(parent, &src, data_dir, wheel_tx);
         let unused = LIVE.with(|l| match l.borrow_mut().as_mut() {
             Some(live) if live.generation == generation => {
                 match built {
@@ -172,6 +201,19 @@ pub fn alive() -> usize {
     native::alive()
 }
 
+/// Wheel steps the player has handed to the page so far.
+pub fn wheel_relayed() -> u64 {
+    WHEEL_RELAYED.get()
+}
+
+/// Self-test: turns the mouse wheel over the playing video by `notches` (positive = toward the
+/// user, i.e. scroll down), as window messages to the player's own windows (the real pointer
+/// stays where it is). Returns how many of its windows took the message.
+pub fn test_wheel(notches: i32) -> usize {
+    let center = with_live(|live| live.applied.as_ref().map(|p| (p.bounds[0] + p.bounds[2] / 2, p.bounds[1] + p.bounds[3] / 2))).flatten();
+    with_live(|live| live.view.as_ref().zip(center).map(|(v, c)| v.test_wheel(c, notches))).flatten().unwrap_or(0)
+}
+
 /// The OS's foreground window (the self-test checks that playing never takes it).
 pub fn foreground_window() -> usize {
     native::foreground_window()
@@ -189,6 +231,8 @@ pub struct DebugState {
     pub phase: Phase,
     pub webview_bounds: Option<[i32; 4]>,
     pub placement: Option<Placement>,
+    /// The webview's window region leaves its corners out but keeps its middle.
+    pub rounded: Option<bool>,
 }
 
 pub fn debug_state() -> Option<DebugState> {
@@ -200,7 +244,13 @@ pub fn debug_state() -> Option<DebugState> {
             (Some(_), None) => Phase::Playing,
             (None, None) => Phase::Starting,
         };
-        Some(DebugState { block_id: live.block_id.clone(), phase, webview_bounds: live.view.as_ref().and_then(|v| v.bounds()), placement: live.applied.clone() })
+        Some(DebugState {
+            block_id: live.block_id.clone(),
+            phase,
+            webview_bounds: live.view.as_ref().and_then(|v| v.bounds()),
+            placement: live.applied.clone(),
+            rounded: live.view.as_ref().and_then(|v| v.rounded()),
+        })
     })
 }
 
@@ -311,16 +361,21 @@ fn placement(target: &Target, occluders: &[Bounds<Pixels>], scale: f32, window_v
     let holes: Vec<[i32; 4]> = occluders.iter().filter(|o| o.intersects(&visible)).map(|o| local(o.intersect(&visible))).filter(|r| r[2] > r[0] && r[3] > r[1]).collect();
     let covered = holes.iter().any(|r| r[0] <= shown[0] && r[1] <= shown[1] && r[2] >= shown[2] && r[3] >= shown[3]);
     let whole = shown == [0, 0, w, h] && holes.is_empty();
-    Placement { bounds: [x, y, w, h], clip: (!whole).then_some((shown, holes)), visible: window_visible && !covered && w > 0 && h > 0 }
+    Placement { bounds: [x, y, w, h], clip: (!whole).then_some((shown, holes)), visible: window_visible && !covered && w > 0 && h > 0, radius: (RADIUS * scale).round() as i32 }
 }
 
-/// The page the webview opens: the web's iframe, filling the view.
+/// The page the webview opens: the web's iframe, filling the view. The document itself is a tall
+/// scroller held in the middle: a wheel the iframe doesn't use chains to it (as it would to the
+/// web page), and each step is posted to the app and undone.
 fn wrapper_html(src: &str) -> String {
     let src = src.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;");
     format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Embedded media</title><style>html,body{{margin:0;height:100%;overflow:hidden;background:#000}}\
-         iframe{{display:block;width:100%;height:100%;border:none}}</style></head><body><iframe title=\"Embedded media\" src=\"{src}\" \
-         allow=\"autoplay; encrypted-media; picture-in-picture; fullscreen\" allowfullscreen></iframe></body></html>"
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Embedded media</title><style>html{{scrollbar-width:none;overflow-x:hidden;\
+         overscroll-behavior:none;background:#000}}body{{margin:0;height:20000px}}iframe{{position:fixed;inset:0;display:block;width:100%;height:100%;\
+         border:none}}</style></head><body><iframe title=\"Embedded media\" src=\"{src}\" \
+         allow=\"autoplay; encrypted-media; picture-in-picture; fullscreen\" allowfullscreen></iframe><script>const MID=10000;scrollTo(0,MID);\
+         addEventListener('scroll',()=>{{const d=scrollY-MID;if(d){{scrollTo(0,MID);window.ipc&&window.ipc.postMessage('wheel:'+d)}}}},{{passive:true}});\
+         </script></body></html>"
     )
 }
 
@@ -355,11 +410,10 @@ mod native {
 
     static ALIVE: AtomicUsize = AtomicUsize::new(0);
 
-    /// wry's own defaults (no mini menu, no SmartScreen), autoplay (play was clicked in the app),
-    /// and a lighter process model: our page holds nothing but the provider's iframe, so instead of
-    /// a renderer per site (site isolation) every frame shares one renderer.
-    const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,IsolateOrigins,site-per-process,SpareRendererForSitePerProcess \
-        --disable-site-isolation-trials --renderer-process-limit=1 --autoplay-policy=no-user-gesture-required";
+    /// wry's own defaults (no mini menu, no SmartScreen), autoplay (play was clicked in the app) and
+    /// no smooth scrolling (each wheel step reaches the wrapper as one scroll, which it relays).
+    /// Site isolation stays on, as in a browser: the provider's iframe gets its own renderer.
+    const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-smooth-scrolling --autoplay-policy=no-user-gesture-required";
 
     pub fn alive() -> usize {
         ALIVE.load(Ordering::SeqCst)
@@ -376,6 +430,8 @@ mod native {
         #[link(name = "gdi32")]
         unsafe extern "system" {
             pub fn CreateRectRgn(left: i32, top: i32, right: i32, bottom: i32) -> *mut c_void;
+            pub fn CreateRoundRectRgn(left: i32, top: i32, right: i32, bottom: i32, w: i32, h: i32) -> *mut c_void;
+            pub fn PtInRegion(region: *mut c_void, x: i32, y: i32) -> i32;
             pub fn CombineRgn(dst: *mut c_void, a: *mut c_void, b: *mut c_void, mode: i32) -> i32;
             pub fn DeleteObject(object: *mut c_void) -> i32;
         }
@@ -383,12 +439,20 @@ mod native {
         unsafe extern "system" {
             pub fn SetWindowRgn(hwnd: *mut c_void, region: *mut c_void, redraw: i32) -> i32;
             pub fn GetForegroundWindow() -> *mut c_void;
+            pub fn GetWindowRgn(hwnd: *mut c_void, region: *mut c_void) -> i32;
+            pub fn EnumChildWindows(parent: *mut c_void, f: unsafe extern "system" fn(*mut c_void, isize) -> i32, data: isize) -> i32;
+            pub fn GetClassNameW(hwnd: *mut c_void, name: *mut u16, len: i32) -> i32;
+            pub fn PostMessageW(hwnd: *mut c_void, msg: u32, w: usize, l: isize) -> i32;
+            pub fn ClientToScreen(hwnd: *mut c_void, p: *mut [i32; 2]) -> i32;
+            pub fn GetParent(hwnd: *mut c_void) -> *mut c_void;
         }
         #[link(name = "shell32")]
         unsafe extern "system" {
             pub fn ShellExecuteW(hwnd: *mut c_void, op: *const u16, file: *const u16, params: *const u16, dir: *const u16, show: i32) -> *mut c_void;
         }
+        pub const RGN_AND: i32 = 1;
         pub const RGN_DIFF: i32 = 4;
+        pub const WM_MOUSEWHEEL: u32 = 0x020A;
         pub const SW_SHOWNORMAL: i32 = 1;
     }
 
@@ -407,7 +471,7 @@ mod native {
     }
 
     impl Webview {
-        pub fn new(parent: RawWindowHandle, src: &str, data_dir: Option<PathBuf>) -> Result<Self, String> {
+        pub fn new(parent: RawWindowHandle, src: &str, data_dir: Option<PathBuf>, wheel: async_channel::Sender<f32>) -> Result<Self, String> {
             let page = super::wrapper_html(src);
             let mut context = wry::WebContext::new(data_dir);
             let view = WebViewBuilder::new_with_web_context(&mut context)
@@ -421,6 +485,11 @@ mod native {
                     };
                     let status = if body.is_empty() { 404 } else { 200 };
                     Response::builder().status(status).header("Content-Type", "text/html; charset=utf-8").body(Cow::Owned(body.into_bytes())).unwrap_or_default()
+                })
+                .with_ipc_handler(move |request: Request<String>| {
+                    if let Some(dy) = request.body().strip_prefix("wheel:").and_then(|d| d.parse::<f32>().ok()) {
+                        let _ = wheel.try_send(dy);
+                    }
                 })
                 .with_url(format!("{ORIGIN}player"))
                 .with_visible(false)
@@ -455,24 +524,26 @@ mod native {
             }
             let [x, y, w, h] = p.bounds;
             let _ = self.view.set_bounds(Rect { position: PhysicalPosition::new(x, y).into(), size: PhysicalSize::new(w.max(1) as u32, h.max(1) as u32).into() });
+            let (w, h) = (w.max(1), h.max(1));
             let hwnd = self.view.hwnd().0 as *mut c_void;
             // SAFETY: plain GDI/USER calls on our own child window; the system owns a region once set.
             unsafe {
-                match &p.clip {
-                    None => {
-                        ffi::SetWindowRgn(hwnd, std::ptr::null_mut(), 1);
+                // The rounded box (CreateRoundRectRgn excludes its right/bottom edge, hence +1;
+                // its ellipse size is the diameter), cut to the shown part, minus the holes.
+                let d = p.radius * 2;
+                let region = if d > 0 { ffi::CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d) } else { ffi::CreateRectRgn(0, 0, w, h) };
+                if let Some((shown, holes)) = &p.clip {
+                    let part = ffi::CreateRectRgn(shown[0], shown[1], shown[2], shown[3]);
+                    ffi::CombineRgn(region, region, part, ffi::RGN_AND);
+                    ffi::DeleteObject(part);
+                    for r in holes {
+                        let hole = ffi::CreateRectRgn(r[0], r[1], r[2], r[3]);
+                        ffi::CombineRgn(region, region, hole, ffi::RGN_DIFF);
+                        ffi::DeleteObject(hole);
                     }
-                    Some((shown, holes)) => {
-                        let region = ffi::CreateRectRgn(shown[0], shown[1], shown[2], shown[3]);
-                        for r in holes {
-                            let hole = ffi::CreateRectRgn(r[0], r[1], r[2], r[3]);
-                            ffi::CombineRgn(region, region, hole, ffi::RGN_DIFF);
-                            ffi::DeleteObject(hole);
-                        }
-                        if ffi::SetWindowRgn(hwnd, region, 1) == 0 {
-                            ffi::DeleteObject(region);
-                        }
-                    }
+                }
+                if ffi::SetWindowRgn(hwnd, region, 1) == 0 {
+                    ffi::DeleteObject(region);
                 }
             }
             if !self.shown {
@@ -490,6 +561,49 @@ mod native {
 
         pub fn focus_parent(&self) {
             let _ = self.view.focus_parent();
+        }
+
+        /// Whether the window region leaves the corners out and keeps the middle.
+        pub fn rounded(&self) -> Option<bool> {
+            let [_, _, w, h] = self.bounds()?;
+            let hwnd = self.view.hwnd().0 as *mut c_void;
+            // SAFETY: a scratch region we own and delete; GetWindowRgn copies into it.
+            unsafe {
+                let region = ffi::CreateRectRgn(0, 0, 0, 0);
+                let kind = ffi::GetWindowRgn(hwnd, region);
+                let corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)].iter().all(|&(x, y)| ffi::PtInRegion(region, x, y) == 0);
+                let middle = ffi::PtInRegion(region, w / 2, h / 2) != 0;
+                ffi::DeleteObject(region);
+                (kind > 1).then_some(corners && middle)
+            }
+        }
+
+        /// Posts a wheel turn at `at` (client coordinates of the app window) to the webview's input
+        /// windows. Returns how many took it.
+        pub fn test_wheel(&self, at: (i32, i32), notches: i32) -> usize {
+            unsafe extern "system" fn collect(hwnd: *mut c_void, data: isize) -> i32 {
+                let mut name = [0u16; 64];
+                // SAFETY: a buffer of the given length; `data` is the Vec below.
+                unsafe {
+                    let n = ffi::GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32).max(0) as usize;
+                    if String::from_utf16_lossy(&name[..n]) == "Chrome_RenderWidgetHostHWND" {
+                        (*(data as *mut Vec<usize>)).push(hwnd as usize);
+                    }
+                }
+                1
+            }
+            let container = self.view.hwnd().0 as *mut c_void;
+            let mut found: Vec<usize> = Vec::new();
+            // SAFETY: enumeration over our own child windows with a callback that only reads class
+            // names; the messages carry plain values.
+            unsafe {
+                ffi::EnumChildWindows(container, collect, &mut found as *mut Vec<usize> as isize);
+                let mut screen = [at.0, at.1];
+                ffi::ClientToScreen(ffi::GetParent(container), &mut screen);
+                let delta = (-notches * 120) as i16 as u16 as usize;
+                let l = ((screen[1] as i16 as u16 as isize) << 16) | (screen[0] as i16 as u16 as isize);
+                found.iter().filter(|&&h| ffi::PostMessageW(h as *mut c_void, ffi::WM_MOUSEWHEEL, delta << 16, l) != 0).count()
+            }
         }
 
         /// Physical x, y, width, height in the parent's client area.
@@ -542,8 +656,14 @@ mod native {
     pub struct Webview;
 
     impl Webview {
-        pub fn new(_: raw_window_handle::RawWindowHandle, _: &str, _: Option<PathBuf>) -> Result<Self, String> {
+        pub fn new(_: raw_window_handle::RawWindowHandle, _: &str, _: Option<PathBuf>, _: async_channel::Sender<f32>) -> Result<Self, String> {
             Err("Inline video is not available on this platform".into())
+        }
+        pub fn rounded(&self) -> Option<bool> {
+            None
+        }
+        pub fn test_wheel(&self, _: (i32, i32), _: i32) -> usize {
+            0
         }
         pub fn apply(&mut self, _: &Placement) {}
         pub fn hide(&mut self) {}
@@ -575,7 +695,7 @@ mod tests {
         // Whole box on screen at scale 2: no region.
         let t = Target { bounds: b(10., 20., 100., 50.), clip: b(0., 0., 500., 500.) };
         let p = placement(&t, &[], 2., true);
-        assert_eq!(p, Placement { bounds: [20, 40, 200, 100], clip: None, visible: true });
+        assert_eq!(p, Placement { bounds: [20, 40, 200, 100], clip: None, visible: true, radius: 8 });
         // Top 20 px scrolled under the bar; a popover over the right side.
         let t = Target { bounds: b(10., 20., 100., 50.), clip: b(0., 40., 500., 460.) };
         let p = placement(&t, &[b(90., 0., 50., 300.), b(400., 400., 10., 10.)], 1., true);

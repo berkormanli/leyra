@@ -32,6 +32,8 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 regex.workspace = true
 # The GPUI window's handle, for parenting the video player's webview (editor/player.rs).
 raw-window-handle = "0.6"
+# The video player's wheel relay (editor/player.rs); GPUI already builds it.
+async-channel = "2"
 
 # The clipboard's HTML flavour (CF_HTML), which GPUI doesn't expose: the same `windows` crate (and
 # features) GPUI's Windows platform already builds.

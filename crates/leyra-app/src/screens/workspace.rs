@@ -88,6 +88,8 @@ impl Render for DraggedPage {
             .text_color(p.ink)
             .child(self.icon.clone().unwrap_or("📄".into()))
             .child(if self.title.is_empty() { "Untitled".to_string() } else { self.title.clone() })
+            .relative()
+            .child(crate::ui::occluder())
     }
 }
 

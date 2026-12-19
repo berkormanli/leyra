@@ -243,7 +243,7 @@ impl RenderOnce for Btn {
             .when(!disabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
             .when_some(self.icon, |d, i| d.child(i.size_3p5()))
             .when(!self.label.is_empty(), |d| d.child(self.label))
-            .when_some(self.tooltip, |d, tip| d.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)))
+            .when_some(self.tooltip, |d, tip| d.tooltip(move |window, cx| crate::ui::tip_view(tip.clone(), window, cx)))
             .when_some(self.on_click.filter(|_| !disabled), |d, f| d.on_click(move |e, w, cx| f(e, w, cx)))
     }
 }
@@ -262,7 +262,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: impl Into<Icon>, tooltip: &'s
         .cursor_pointer()
         .text_color(p.ink_faint)
         .hover(|s| s.bg(p.selected).text_color(p.ink))
-        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip).build(window, cx))
+        .tooltip(move |window, cx| crate::ui::tip_view(tooltip, window, cx))
         .child(icon.into().size_3p5())
 }
 
@@ -317,6 +317,23 @@ pub fn popover(cx: &App) -> Div {
 
 /// Marks an overlay for the inline video player, which is a native view drawn above the app: it
 /// is cut out wherever an overlay with this inside is.
+/// A tooltip (the web's `title=`) that a playing video doesn't cover, as a browser draws its
+/// tooltip over an iframe: the tooltip view, wrapped with an occluder.
+pub fn tip_view(text: impl Into<SharedString>, window: &mut Window, cx: &mut App) -> AnyView {
+    let inner = gpui_kit::component::tooltip::Tooltip::new(text.into()).build(window, cx);
+    cx.new(|_| Tip(inner)).into()
+}
+
+struct Tip(AnyView);
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        // gpui-component draws the tooltip box inside a `m_3` margin of its view: cut out the box only.
+        let m = rems(0.75);
+        div().relative().child(self.0.clone()).child(div().absolute().top(m).left(m).right(m).bottom(m).child(occluder()))
+    }
+}
+
 pub fn occluder() -> impl IntoElement {
     crate::editor::player::occluder()
 }

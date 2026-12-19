@@ -36,6 +36,8 @@ impl Render for DraggedCard {
             .font_weight(FontWeight::MEDIUM)
             .text_color(p.ink)
             .child(if self.title.is_empty() { "Untitled".to_string() } else { self.title.clone() })
+            .relative()
+            .child(crate::ui::occluder())
     }
 }
 

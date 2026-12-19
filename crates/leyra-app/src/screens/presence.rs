@@ -101,7 +101,7 @@ pub fn render(peers: &[Peer], status: SyncStatus, cx: &App) -> impl IntoElement 
             .justify_center()
             .child(text)
             // `title="{name} is here"`
-            .when_some(title, |d, title| d.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)))
+            .when_some(title, |d, title| d.tooltip(move |window, cx| crate::ui::tip_view(title.clone(), window, cx)))
     };
     let led = match status {
         SyncStatus::Online => p.success,
@@ -120,7 +120,7 @@ pub fn render(peers: &[Peer], status: SyncStatus, cx: &App) -> impl IntoElement 
                 .gap(px(5.))
                 .text_size(px(12.))
                 .text_color(p.ink_soft)
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(status.title()).build(window, cx))
+                .tooltip(move |window, cx| crate::ui::tip_view(status.title(), window, cx))
                 .child(div().size(px(7.)).rounded_full().bg(led))
                 .child(status.label()),
         )

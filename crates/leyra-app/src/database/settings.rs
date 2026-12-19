@@ -57,7 +57,7 @@ impl DatabaseSurface {
                                     .size(px(8.))
                                     .rounded_full()
                                     .bg(color)
-                                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx))
+                                    .tooltip(move |window, cx| crate::ui::tip_view(title.clone(), window, cx))
                             }))
                             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                                 if ev.click_count() >= 2 {

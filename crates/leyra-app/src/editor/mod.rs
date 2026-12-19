@@ -84,7 +84,7 @@ pub struct DraggedBlock {
 impl Render for DraggedBlock {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *cx.look();
-        div().max_w(px(320.)).px_2().py_1().rounded(px(6.)).bg(p.surface).border_1().border_color(p.line).shadow_md().text_size(px(13.)).text_color(p.ink_soft).truncate().child(self.label.clone())
+        div().max_w(px(320.)).px_2().py_1().rounded(px(6.)).bg(p.surface).border_1().border_color(p.line).shadow_md().text_size(px(13.)).text_color(p.ink_soft).truncate().child(self.label.clone()).relative().child(crate::ui::occluder())
     }
 }
 
@@ -1089,14 +1089,14 @@ impl Editor {
                 .child(
                     gutter_btn(("add", ix))
                         .cursor_pointer()
-                        .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Add block below").build(window, cx))
+                        .tooltip(|window, cx| crate::ui::tip_view("Add block below", window, cx))
                         .child(Icon::new(IconName::Plus).size_3p5())
                         .on_click(cx.listener(move |this, _, window, cx| this.add_below(Some(add_id.clone()), window, cx))),
                 )
                 .child(
                     gutter_btn(("handle", ix))
                         .cursor_grab()
-                        .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Drag to move · click for options").build(window, cx))
+                        .tooltip(|window, cx| crate::ui::tip_view("Drag to move · click for options", window, cx))
                         .child(Icon::new(crate::ui::icons::Lucide::GripVertical).size_3p5())
                         .on_drag(DraggedBlock { index: ix, label }, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1119,7 +1119,7 @@ impl Editor {
                     .text_size(px(11.))
                     .line_height(px(18.))
                     .whitespace_nowrap()
-                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx))
+                    .tooltip(move |window, cx| crate::ui::tip_view(title.clone(), window, cx))
                     .child(name)
             }))
         });
@@ -1310,7 +1310,7 @@ impl Editor {
                     ToolbarAction::Mark(Mark::Code) => d.font_family(p.mono_font).text_size(px(12.)),
                     ToolbarAction::Link => d,
                 })
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(move |window, cx| crate::ui::tip_view(tip.clone(), window, cx))
                 .child(item.label)
                 .on_mouse_down(
                     MouseButton::Left,
