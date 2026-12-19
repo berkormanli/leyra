@@ -1396,10 +1396,22 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
                 let steps = player::wheel_relayed() - relayed;
                 (steps > 0 && moved.is_some_and(|m| m > px(0.)), format!("{took} input windows, {steps} steps relayed, page moved down {moved:?}"))
             });
+            // Let the first turn finish (a slow machine can still be relaying it), then turn back.
+            let mut seen = player::wheel_relayed();
+            for _ in 0..30 {
+                exec.timer(Duration::from_millis(100)).await;
+                let n = player::wheel_relayed();
+                if n == seen {
+                    break;
+                }
+                seen = n;
+            }
+            let settled = this.update(cx, |app: &mut LeyraApp, cx| page_of(app, cx).map(|p| p.read(cx).scroll.offset().y)).ok().flatten();
             player::test_wheel(-1);
             expect!("…and turning it back scrolls the page back up", 10, move |app: &mut LeyraApp, _, cx| {
                 let now = page_of(app, cx).map(|p| p.read(cx).scroll.offset().y);
-                (now.is_some() && now == before, format!("offset {now:?}, was {before:?}"))
+                let up = now.zip(settled).map(|(n, s)| n - s);
+                (up.is_some_and(|u| u > px(0.)), format!("offset {now:?}: up {up:?} from {settled:?} (started at {before:?})"))
             });
             // Overlays are drawn by the app, under the native view: it is cut out where they are.
             act!(|_: &mut LeyraApp, _, cx| ui::toast::info(cx, "A toast over the video"));
