@@ -366,7 +366,9 @@ impl Editor {
         self.input.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
         self.set_input(&text, start, end, window, cx);
         self.input.update(cx, |s, cx| s.focus(window, cx));
-        self.set_presence(Presence { block_id: Some(id.to_string()), offset: Some(start as f64), tool: None }, cx);
+        if !self.locked() {
+            self.set_presence(Presence { block_id: Some(id.to_string()), offset: Some(start as f64), tool: None }, cx);
+        }
         cx.notify();
     }
 
@@ -634,7 +636,9 @@ impl Editor {
             self.focus_block(&pid, At::Range(0, 0), window, cx);
             return true;
         }
-        if !plain {
+        // The web splits on any Enter without Shift, modifiers or not.
+        let enter_split = key == "enter" && !k.modifiers.shift && !code;
+        if !plain && !enter_split {
             return false;
         }
         match key {
@@ -856,9 +860,8 @@ impl Editor {
                 }
             }
         }
-        if self.locked() {
-            return;
-        }
+        // Read-only (a "Can view" page, the trash): the block still takes the caret, in a read-only
+        // input, so its text can be selected and copied as on the web.
         let raw_byte = match (&model, shown) {
             (Some(m), Some(at)) => m.raw_offset(at),
             (None, Some(at)) => at,
@@ -866,6 +869,22 @@ impl Editor {
         };
         let offset = utf16_of_byte(block.text(), raw_byte);
         self.focus_block(id, At::Range(offset, offset), window, cx);
+    }
+
+    /// After a click in the focused block (the caret is where it landed): Ctrl/Cmd+click, or any
+    /// click when read-only, on a link opens it (BlockText.svelte's `handleClick`).
+    fn open_link_at_caret(&mut self, modifiers: Modifiers, cx: &mut Context<Self>) {
+        if !(modifiers.control || modifiers.platform || self.locked()) || self.active_block().is_none_or(|b| b.block_type == BlockType::Code) {
+            return;
+        }
+        let state = self.input.read(cx);
+        let range = state.selected_range();
+        if range.start != range.end {
+            return;
+        }
+        if let Some(href) = inline::link_at_raw(&state.value(), range.start) {
+            cx.open_url(&href);
+        }
     }
 
     // ---- presence ----------------------------------------------------------------------------------
@@ -940,6 +959,7 @@ impl Editor {
             div()
                 .mx(px(-10.))
                 .my(px(-8.))
+                .on_mouse_up(MouseButton::Left, cx.listener(|this, ev: &MouseUpEvent, _, cx| this.open_link_at_caret(ev.modifiers, cx)))
                 .capture_action(cx.listener(|this, _: &CopyAction, window, cx| this.copy_html(window, cx)))
                 .capture_action(cx.listener(|this, _: &CutAction, window, cx| this.copy_html(window, cx)))
                 .child(

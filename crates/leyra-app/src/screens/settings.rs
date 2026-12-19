@@ -146,7 +146,9 @@ impl SettingsView {
 
     pub fn invite(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let email = ui::value(&self.invite_email, cx).trim().to_string();
+        // The web form's `<input type="email" required>`: the browser stops an empty submit.
         if email.is_empty() {
+            toast::error(cx, "Please fill in the email to invite.");
             return;
         }
         let (ws, role) = (self.workspace_id.clone(), self.invite_role.clone());

@@ -122,6 +122,19 @@ pub fn highlight(raw: &str) -> Inline {
     out
 }
 
+/// The safe href of the `[label](url)` link around raw byte `at` (the focused block shows the raw
+/// text: Ctrl/Cmd+click there opens the link under the caret, as the web's does).
+pub fn link_at_raw(raw: &str, at: usize) -> Option<String> {
+    let model = highlight(raw);
+    model.spans.iter().find_map(|(r, style)| {
+        let Style::Link(Some(href)) = style else { return None };
+        // The label's raw start; the link itself starts at its `[`.
+        let start = model.raw_offset(r.start).checked_sub(1)?;
+        let (_, _, end) = link(raw, start)?;
+        (start <= at && at < end).then(|| href.clone())
+    })
+}
+
 /// `stripInline`: plain text without mark syntax.
 #[cfg(test)]
 pub fn strip(raw: &str) -> String {
@@ -130,6 +143,18 @@ pub fn strip(raw: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn finds_the_link_under_a_raw_offset() {
+        let raw = "see **bold** and [docs](https://leyra.dev/docs) or [bad](javascript:x)";
+        let at = raw.find("docs").unwrap();
+        assert_eq!(link_at_raw(raw, at).as_deref(), Some("https://leyra.dev/docs"));
+        assert_eq!(link_at_raw(raw, raw.find("leyra.dev").unwrap()).as_deref(), Some("https://leyra.dev/docs"));
+        assert_eq!(link_at_raw(raw, raw.find('[').unwrap()).as_deref(), Some("https://leyra.dev/docs"));
+        assert_eq!(link_at_raw(raw, 0), None);
+        assert_eq!(link_at_raw(raw, raw.find("bad").unwrap()), None);
+    }
+
     use super::*;
 
     #[test]

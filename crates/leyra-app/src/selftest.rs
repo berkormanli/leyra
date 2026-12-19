@@ -968,6 +968,27 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
             let t = e.blocks.last().map(|b| b.text().to_string()).unwrap_or_default();
             (t == "**first** item", t)
         }));
+        // Enter splits with Ctrl held too (the web splits on any Enter without Shift); the new
+        // block is taken out again so the steps below see the same document.
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let count = || COUNT.load(std::sync::atomic::Ordering::SeqCst);
+        with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
+            COUNT.store(e.blocks.len(), std::sync::atomic::Ordering::SeqCst);
+            if let Some(id) = e.blocks.last().map(|b| b.id.clone()) {
+                e.focus_block(&id, At::End, window, cx);
+            }
+        });
+        key!("ctrl-enter");
+        expect!("Ctrl+Enter splits a block like Enter", 5, move |app: &mut LeyraApp, _, cx| editor_check(app, cx, |e| {
+            let last = e.blocks.last();
+            (e.blocks.len() == count() + 1 && last.is_some_and(|b| b.text().is_empty()), describe(&e.blocks))
+        }));
+        with_editor!(move |e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
+            if e.blocks.len() == count() + 1 && let Some(id) = e.blocks.last().map(|b| b.id.clone()) {
+                let next = crate::editor::ops::remove_block(&e.blocks, &id);
+                e.apply(next, window, cx);
+            }
+        });
         with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
             let id = e.blocks.last().map(|b| b.id.clone());
             e.add_below(id, window, cx);
