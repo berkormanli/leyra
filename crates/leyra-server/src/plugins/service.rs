@@ -122,7 +122,7 @@ pub fn install(conn: &Connection, workspace_id: &str, manifest: Option<&Value>, 
     let result = conn.query_row(
         &format!(
             "INSERT INTO plugins (id, workspace_id, name, version, manifest, wasm, sha256, enabled, created_by, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?9) RETURNING {COLUMNS}"
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, TRUE, ?8, ?9, ?9) RETURNING {COLUMNS}"
         ),
         params![db::new_id(), workspace_id, manifest.name, manifest.version, to_json_text(&serde_json::to_value(&manifest)?), wasm, sha, user_id, now],
         PluginRow::from_row,

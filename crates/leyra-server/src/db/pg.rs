@@ -183,11 +183,51 @@ static ROWID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\browid\b").un
 static AS_REAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bAS\s+REAL\b").unwrap());
 static IS_PARAM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bIS\s+(NOT\s+)?\?").unwrap());
 
+/// SQLite's scalar `max(a, b, ..)` / `min(..)` (more than one argument) → `GREATEST` / `LEAST`;
+/// the one-argument aggregates stay.
+fn scalar_min_max(sql: &str) -> String {
+    let bytes = sql.as_bytes();
+    let mut out = String::with_capacity(sql.len() + 16);
+    let mut i = 0;
+    while i < sql.len() {
+        let word_start = i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+        let name = sql.get(i..i + 4).map(str::to_ascii_lowercase);
+        if word_start && matches!(name.as_deref(), Some("max(") | Some("min(")) {
+            // Find the matching parenthesis and count the top-level commas.
+            let (mut depth, mut commas, mut j) = (0i32, 0, i + 3);
+            while j < sql.len() {
+                match bytes[j] {
+                    b'(' => depth += 1,
+                    b')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    b',' if depth == 1 => commas += 1,
+                    _ => {}
+                }
+                j += 1;
+            }
+            if commas > 0 {
+                out.push_str(if name.as_deref() == Some("max(") { "GREATEST(" } else { "LEAST(" });
+                i += 4;
+                continue;
+            }
+        }
+        let ch = sql[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
 /// SQLite SQL as the services write it → Postgres: `?`/`?N` → `$N` (SQLite's numbering), null-safe
-/// `IS ?` → `IS NOT DISTINCT FROM`, `json_extract(c, '$.k')` → `(c->>'k')`, `rowid` (insertion
-/// order tie-breaks) → `ctid`, `REAL` → `double precision`.
+/// `IS ?` → `IS NOT DISTINCT FROM`, scalar `max`/`min` → `GREATEST`/`LEAST`, `json_extract(c,
+/// '$.k')` → `(c->>'k')`, `rowid` (insertion order tie-breaks) → `ctid`, `REAL` → `double precision`.
 pub fn translate(sql: &str) -> String {
-    let sql = JSON_EXTRACT.replace_all(sql, "($1->>'$2')");
+    let sql = scalar_min_max(sql);
+    let sql = JSON_EXTRACT.replace_all(&sql, "($1->>'$2')");
     let sql = ROWID.replace_all(&sql, "ctid");
     let sql = AS_REAL.replace_all(&sql, "AS double precision");
     let sql = IS_PARAM.replace_all(&sql, |c: &regex::Captures| if c.get(1).is_some() { "IS DISTINCT FROM ?" } else { "IS NOT DISTINCT FROM ?" }.to_string());
@@ -444,5 +484,10 @@ mod tests {
         assert_eq!(translate("WHERE parent_id IS NOT ?2 OR x IS NULL"), "WHERE parent_id IS DISTINCT FROM $2 OR x IS NULL");
         assert_eq!(translate("coalesce(CAST(json_extract(p.snapshot, '$.seq') AS INTEGER), 0)"), "coalesce(CAST((p.snapshot->>'seq') AS INTEGER), 0)");
         assert_eq!(translate("ORDER BY CAST(position AS REAL), created_at, rowid"), "ORDER BY CAST(position AS double precision), created_at, ctid");
+        assert_eq!(
+            translate("max(coalesce((SELECT max(seq) FROM t WHERE f = ?2), 0), coalesce((SELECT 1), 0)) + 1"),
+            "GREATEST(coalesce((SELECT max(seq) FROM t WHERE f = $2), 0), coalesce((SELECT 1), 0)) + 1"
+        );
+        assert_eq!(translate("SELECT min(a, b), coalesce(max(x), 0), Max(1,2)"), "SELECT LEAST(a, b), coalesce(max(x), 0), GREATEST(1,2)");
     }
 }

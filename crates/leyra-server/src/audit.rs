@@ -77,7 +77,7 @@ pub fn list(conn: &Connection, workspace_id: &str, limit: Option<i64>, before: O
     let mut stmt = conn.prepare(
         "SELECT a.id, a.action, a.resource_type, a.resource_id, a.metadata, a.actor_id, u.email, u.name, a.ip, a.created_at
          FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id
-         WHERE a.workspace_id = ?1 AND (?2 IS NULL OR a.created_at < ?2)
+         WHERE a.workspace_id = ?1 AND (a.created_at < ?2 OR ?2 IS NULL)
          ORDER BY a.created_at DESC LIMIT ?3",
     )?;
     let rows = stmt.query_map(params![workspace_id, before, limit], |r| {

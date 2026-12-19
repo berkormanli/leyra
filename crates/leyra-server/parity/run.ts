@@ -34,6 +34,9 @@ const env: Record<string, string> = {
   SEARCH_DEBOUNCE_MS: "50",
   LEYRA_PARITY_PORT: String(port)
 };
+// Bun loads the repo's .env (the Bun dev setup's Postgres and Meilisearch); the default run is on
+// SQLite, so those only pass through when the services build was asked for.
+if (!features.length) for (const k of ["DRIZZLE_DATABASE_URL", "POSTGRES_URL", "MEILI_HOST"]) delete env[k];
 const server = Bun.spawn([exe], { cwd: root, env, stdout: "inherit", stderr: "inherit" });
 const base = `http://127.0.0.1:${port}`;
 let up = false;
