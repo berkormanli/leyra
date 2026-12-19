@@ -989,6 +989,27 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
                 e.apply(next, window, cx);
             }
         });
+        // An input method (IME) composing text: the platform marks the reading, then commits the
+        // characters through the input's text-input handler, as on the web's composition events.
+        with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
+            let id = e.blocks.last().map(|b| b.id.clone());
+            e.add_below(id, window, cx);
+            let input = e.input.clone();
+            input.update(cx, |s, cx| {
+                s.replace_and_mark_text_in_range(None, "ni", Some(2..2), window, cx);
+                s.replace_text_in_range(None, "你好", window, cx);
+            });
+        });
+        expect!("text composed with an input method (IME) lands in the block", 5, |app: &mut LeyraApp, _, cx| editor_check(app, cx, |e| {
+            let t = e.blocks.last().map(|b| b.text().to_string()).unwrap_or_default();
+            (t == "你好", describe(&e.blocks))
+        }));
+        with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
+            if let Some(id) = e.blocks.last().filter(|b| b.text() == "你好").map(|b| b.id.clone()) {
+                let next = crate::editor::ops::remove_block(&e.blocks, &id);
+                e.apply(next, window, cx);
+            }
+        });
         with_editor!(|e: &mut Editor, window: &mut Window, cx: &mut Context<Editor>| {
             let id = e.blocks.last().map(|b| b.id.clone());
             e.add_below(id, window, cx);
@@ -1387,6 +1408,10 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
             });
             // A wheel over the video scrolls the page (the iframe can't scroll, so the browser
             // chains it to the page). The turn goes to the player's own windows as messages.
+            // A quiet second first: steps relayed now came from no wheel at all.
+            let quiet = player::wheel_relayed();
+            exec.timer(Duration::from_millis(1000)).await;
+            let stray = player::wheel_relayed() - quiet;
             let before = this.update(cx, |app: &mut LeyraApp, cx| page_of(app, cx).map(|p| p.read(cx).scroll.offset().y)).ok().flatten();
             let relayed = player::wheel_relayed();
             let px0 = player::wheel_relayed_px();
@@ -1399,17 +1424,31 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
                 let steps = player::wheel_relayed() - relayed;
                 let down = player::wheel_relayed_px() - px0;
                 let exact = moved.is_some_and(|m| m > px(0.) && (f32::from(m) - down).abs() <= 1.);
-                (steps > 0 && exact, format!("{took} input windows, {steps} steps relayed ({down} CSS px), page moved down {moved:?}"))
+                (steps > 0 && exact, format!("{took} input windows, {steps} steps relayed ({down} CSS px), page moved down {moved:?}; {stray} stray steps before"))
             });
             // Let the first turn finish (a slow machine can still be relaying it), then turn back.
             let mut seen = player::wheel_relayed();
-            for _ in 0..30 {
-                exec.timer(Duration::from_millis(100)).await;
+            let mut quiet_for = 0;
+            for _ in 0..60 {
+                exec.timer(Duration::from_millis(150)).await;
                 let n = player::wheel_relayed();
-                if n == seen {
+                quiet_for = if n == seen { quiet_for + 1 } else { 0 };
+                seen = n;
+                if quiet_for >= 3 {
                     break;
                 }
+            }
+            // A second notch down (is it the same size as the first?), settled the same way.
+            player::test_wheel(1);
+            let mut quiet_for = 0;
+            for _ in 0..60 {
+                exec.timer(Duration::from_millis(150)).await;
+                let n = player::wheel_relayed();
+                quiet_for = if n == seen { quiet_for + 1 } else { 0 };
                 seen = n;
+                if quiet_for >= 3 {
+                    break;
+                }
             }
             let settled = this.update(cx, |app: &mut LeyraApp, cx| page_of(app, cx).map(|p| p.read(cx).scroll.offset().y)).ok().flatten();
             let px_before = player::wheel_relayed_px();
@@ -1421,7 +1460,24 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
                 let relayed = player::wheel_relayed_px() - px_before;
                 let steps = player::wheel_relayed() - steps_before;
                 let exact = up.is_some_and(|u| u > px(0.) && (f32::from(u) + relayed).abs() <= 1.);
-                (exact, format!("offset {now:?}: up {up:?} from {settled:?} (started at {before:?}); relayed {relayed} CSS px in {steps} steps back, {px_down} in total before"))
+                (exact, format!("offset {now:?}: up {up:?} from {settled:?} (started at {before:?}); relayed {relayed} CSS px in {steps} steps back, {px_down} in total before; steps {:?}", player::wheel_log()))
+            });
+            // The second notch back too, so the page is where the steps below expect it.
+            player::test_wheel(-1);
+            let mut seen = player::wheel_relayed();
+            let mut quiet_for = 0;
+            for _ in 0..60 {
+                exec.timer(Duration::from_millis(150)).await;
+                let n = player::wheel_relayed();
+                quiet_for = if n == seen { quiet_for + 1 } else { 0 };
+                seen = n;
+                if quiet_for >= 3 {
+                    break;
+                }
+            }
+            expect!("…and two notches down, two back, the page is where it started", 5, move |app: &mut LeyraApp, _, cx| {
+                let now = page_of(app, cx).map(|p| p.read(cx).scroll.offset().y);
+                (now.is_some() && now == before, format!("offset {now:?}, started at {before:?}; steps {:?}", player::wheel_log()))
             });
             // Overlays are drawn by the app, under the native view: it is cut out where they are.
             act!(|_: &mut LeyraApp, _, cx| ui::toast::info(cx, "A toast over the video"));

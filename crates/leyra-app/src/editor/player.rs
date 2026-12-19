@@ -81,6 +81,8 @@ thread_local! {
     static WHEEL_RELAYED: Cell<u64> = const { Cell::new(0) };
     /// The relayed steps' CSS px, summed (down positive), for the self-test's details.
     static WHEEL_PX: Cell<f32> = const { Cell::new(0.) };
+    /// The last relayed steps (CSS px each), for the self-test's details.
+    static WHEEL_LOG: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Whether embeds can play inline here (otherwise the card opens the browser).
@@ -164,6 +166,12 @@ pub fn play(owner: EntityId, block_id: &str, src: String, data_dir: Option<PathB
                 window.dispatch_event(PlatformInput::Scroll(event), cx);
                 WHEEL_RELAYED.set(WHEEL_RELAYED.get() + 1);
                 WHEEL_PX.set(WHEEL_PX.get() + dy);
+                WHEEL_LOG.with(|l| {
+                    let mut l = l.borrow_mut();
+                    l.push(dy);
+                    let n = l.len().saturating_sub(16);
+                    l.drain(..n);
+                });
             });
         }
     })
@@ -214,6 +222,11 @@ pub fn alive() -> usize {
 /// Wheel steps the player has handed to the page so far.
 pub fn wheel_relayed() -> u64 {
     WHEEL_RELAYED.get()
+}
+
+/// The last relayed steps, each in CSS px (down positive).
+pub fn wheel_log() -> Vec<f32> {
+    WHEEL_LOG.with(|l| l.borrow().clone())
 }
 
 /// The CSS px of those steps, summed (down positive).
