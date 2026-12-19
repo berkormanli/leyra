@@ -466,6 +466,41 @@ mod tests {
         }
     }
 
+    // packages/db's "ships ordered SQL migrations" checks the Postgres migration files that
+    // `runMigrations` applies in order, once each, "safe to run repeatedly". Here the schema is one
+    // script versioned by `PRAGMA user_version`: the same guarantees, checked on a database file.
+    #[test]
+    fn migrates_once_and_safely_again() {
+        let dir = std::env::temp_dir().join(format!("leyra-migrate-{}", super::new_id()));
+        let path = dir.join("leyra.db");
+        let path = path.to_str().unwrap();
+        {
+            let db = super::Db::open(path).unwrap();
+            let conn = db.conn.lock().unwrap();
+            let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+            assert_eq!(version, super::SCHEMA_VERSION);
+            conn.execute("INSERT INTO workspaces (id, name, slug, created_at) VALUES ('w1', 'Kept', 'kept', '2026-01-01T00:00:00.000Z')", []).unwrap();
+        }
+        // Reopened: nothing re-applied, the data stays.
+        {
+            let db = super::Db::open(path).unwrap();
+            let conn = db.conn.lock().unwrap();
+            let name: String = conn.query_row("SELECT name FROM workspaces WHERE id = 'w1'", [], |r| r.get(0)).unwrap();
+            assert_eq!(name, "Kept");
+            // An older file (version 0) is brought up to date without touching its rows.
+            conn.execute_batch("PRAGMA user_version = 0").unwrap();
+        }
+        {
+            let db = super::Db::open(path).unwrap();
+            let conn = db.conn.lock().unwrap();
+            let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+            assert_eq!(version, super::SCHEMA_VERSION);
+            let n: i64 = conn.query_row("SELECT COUNT(*) FROM workspaces", [], |r| r.get(0)).unwrap();
+            assert_eq!(n, 1);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     // "cascades block children and page deletes"
     #[test]
     fn cascades_block_children_and_page_deletes() {

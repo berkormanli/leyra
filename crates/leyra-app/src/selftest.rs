@@ -1389,12 +1389,17 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
             // chains it to the page). The turn goes to the player's own windows as messages.
             let before = this.update(cx, |app: &mut LeyraApp, cx| page_of(app, cx).map(|p| p.read(cx).scroll.offset().y)).ok().flatten();
             let relayed = player::wheel_relayed();
+            let px0 = player::wheel_relayed_px();
             let took = player::test_wheel(1);
+            // The page moves by exactly what the web view reports (CSS px = GPUI px), as the
+            // browser chains the wheel to the page.
             expect!("the mouse wheel over the playing video scrolls the page", 10, move |app: &mut LeyraApp, _, cx| {
                 let now = page_of(app, cx).map(|p| p.read(cx).scroll.offset().y);
                 let moved = before.zip(now).map(|(b, n)| b - n);
                 let steps = player::wheel_relayed() - relayed;
-                (steps > 0 && moved.is_some_and(|m| m > px(0.)), format!("{took} input windows, {steps} steps relayed, page moved down {moved:?}"))
+                let down = player::wheel_relayed_px() - px0;
+                let exact = moved.is_some_and(|m| m > px(0.) && (f32::from(m) - down).abs() <= 1.);
+                (steps > 0 && exact, format!("{took} input windows, {steps} steps relayed ({down} CSS px), page moved down {moved:?}"))
             });
             // Let the first turn finish (a slow machine can still be relaying it), then turn back.
             let mut seen = player::wheel_relayed();
@@ -1415,7 +1420,8 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
                 let up = now.zip(settled).map(|(n, s)| n - s);
                 let relayed = player::wheel_relayed_px() - px_before;
                 let steps = player::wheel_relayed() - steps_before;
-                (up.is_some_and(|u| u > px(0.)), format!("offset {now:?}: up {up:?} from {settled:?} (started at {before:?}); relayed {relayed} CSS px in {steps} steps back, {px_down} in total before"))
+                let exact = up.is_some_and(|u| u > px(0.) && (f32::from(u) + relayed).abs() <= 1.);
+                (exact, format!("offset {now:?}: up {up:?} from {settled:?} (started at {before:?}); relayed {relayed} CSS px in {steps} steps back, {px_down} in total before"))
             });
             // Overlays are drawn by the app, under the native view: it is cut out where they are.
             act!(|_: &mut LeyraApp, _, cx| ui::toast::info(cx, "A toast over the video"));
