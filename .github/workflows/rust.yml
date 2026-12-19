@@ -1,0 +1,96 @@
+name: rust
+
+# The Rust port (crates/): tests, a release build and the desktop app's self-test on macOS, Linux
+# and Windows. The self-test drives the real app in-process (see crates/leyra-app/src/selftest.rs)
+# and writes selftest.json; a job fails when any of its checks fails. Its report, screenshots and
+# memory readings are uploaded as artifacts.
+on:
+  push:
+    branches: [main, master, rust-port]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml"]
+  pull_request:
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.100.1"
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --workspace
+      - name: Build the app (release)
+        run: cargo build --release -p leyra-app
+      - name: Self-test
+        run: sh crates/leyra-app/macos/selftest.sh out target/release/leyra
+      - name: Check the self-test report
+        run: python3 .github/scripts/selftest_report.py out/selftest.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest-macos
+          path: out/
+          if-no-files-found: ignore
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # The same container as crates/leyra-app/linux/run.ps1: Xvfb, software Vulkan, WebKitGTK.
+      - name: Build the test image
+        run: docker build -t leyra-linux crates/leyra-app/linux
+      - name: Test, then self-test (release)
+        run: |
+          mkdir -p out
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/out:/out" leyra-linux sh -c \
+            'cd /src && CARGO_TARGET_DIR=/target cargo test --workspace && sh /src/crates/leyra-app/linux/selftest.sh --release'
+      - name: Check the self-test report
+        run: python3 .github/scripts/selftest_report.py out/selftest.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest-linux
+          path: out/
+          if-no-files-found: ignore
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --workspace
+      - name: Build the app (release)
+        run: cargo build --release -p leyra-app
+      - name: Self-test
+        shell: pwsh
+        run: pwsh -NoProfile -File crates/leyra-app/shot.ps1 -Exe "$PWD\target\release\leyra.exe" -OutDir "$PWD\out"
+      - name: Check the self-test report
+        run: python .github/scripts/selftest_report.py out/selftest.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest-windows
+          path: out/
+          if-no-files-found: ignore

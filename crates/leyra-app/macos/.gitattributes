@@ -1,0 +1,2 @@
+# Runs on macOS: keep LF line endings on Windows checkouts.
+*.sh text eol=lf
