@@ -19,11 +19,13 @@
 //! `SEARCH_ENABLED` / `MEILI_*` are not used (the index is always local).
 
 pub mod indexer;
+#[cfg(feature = "meilisearch")]
+pub mod meili;
 pub mod service;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rusqlite::Connection;
+use crate::db::Connection;
 
 use crate::config::Config;
 use crate::state::AppState;
@@ -86,25 +88,50 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search_entries_vocab USING fts5vocab('search_
 pub struct Search {
     ready: AtomicBool,
     pub(crate) indexer: indexer::Indexer,
+    /// The SQLite FTS5 index (not on Postgres).
+    pub(crate) fts: bool,
+    /// Meilisearch, when `MEILI_HOST` is set.
+    #[cfg(feature = "meilisearch")]
+    pub(crate) meili: Option<meili::Meili>,
 }
 
 impl Search {
-    pub fn new(config: &Config) -> Self {
-        Search { ready: AtomicBool::new(false), indexer: indexer::Indexer::new(config.search.debounce_ms) }
+    pub fn new(config: &Config, postgres: bool) -> anyhow::Result<Self> {
+        #[cfg(feature = "meilisearch")]
+        let meili = config.search.meili_host.as_deref().map(|host| meili::Meili::new(host, &config.search.meili_key));
+        #[cfg(feature = "meilisearch")]
+        let external = meili.is_some();
+        #[cfg(not(feature = "meilisearch"))]
+        let external = false;
+        #[cfg(not(feature = "meilisearch"))]
+        if config.search.meili_host.is_some() {
+            anyhow::bail!("MEILI_HOST is set, but this build has no Meilisearch support (build with --features meilisearch)");
+        }
+        Ok(Search {
+            ready: AtomicBool::new(false),
+            indexer: indexer::Indexer::new(config.search.debounce_ms),
+            fts: !postgres && !external,
+            #[cfg(feature = "meilisearch")]
+            meili,
+        })
     }
 
     /// Creates the index tables once per process (cheap no-op afterwards).
     pub fn ensure(&self, conn: &Connection) -> rusqlite::Result<()> {
-        if !self.ready.load(Ordering::Acquire) {
+        if self.fts && !self.ready.load(Ordering::Acquire) {
             conn.execute_batch(SCHEMA)?;
             self.ready.store(true, Ordering::Release);
         }
         Ok(())
     }
 
-    /// The index is in the main database: healthy whenever the database is.
+    /// FTS5 is in the main database: healthy whenever the database is. Meilisearch is asked.
     pub async fn healthy(&self) -> bool {
-        true
+        #[cfg(feature = "meilisearch")]
+        if let Some(m) = &self.meili {
+            return m.healthy();
+        }
+        self.fts
     }
 }
 

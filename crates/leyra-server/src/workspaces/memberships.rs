@@ -1,14 +1,14 @@
 //! Workspace members (port of modules/workspaces/memberships.ts).
 
 use leyra_shared::roles::{Role, has_role};
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::auth::service::{UserRow, find_by_email, find_by_id, insert_user, normalize_email};
 use crate::db::{self, optional};
 use crate::http::{ApiResult, bad_request, conflict, forbidden, not_found};
 
-fn membership_json(r: &rusqlite::Row) -> rusqlite::Result<Value> {
+fn membership_json(r: &crate::db::Row) -> rusqlite::Result<Value> {
     Ok(json!({
         "id": r.get::<_, String>("id")?,
         "workspaceId": r.get::<_, String>("workspace_id")?,

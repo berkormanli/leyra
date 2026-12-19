@@ -13,7 +13,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::routing::post;
 use leyra_shared::roles::Role;
-use rusqlite::params;
+use crate::db::params;
 use serde_json::{Value, json};
 
 use super::hubsso::{self, Assertion, HubSsoError};

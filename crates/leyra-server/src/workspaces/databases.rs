@@ -7,7 +7,7 @@
 use leyra_shared::database::{
     DbEntry, DbProperty, PropertyConfig, PropertyType, SelectOption, ViewConfig, VIEW_TYPES, apply_view, coerce_property_value, is_view_type, js,
 };
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 use serde_json::{Map, Value, json};
 
 use crate::db::{self, json_col, optional, placeholders, to_json_text};
@@ -133,7 +133,7 @@ fn notify_touch(state: &AppState, db_id: &str, entity_id: Option<&str>, reason: 
 
 const PROPERTY_COLUMNS: &str = "id, db_id, name, type, config, position";
 
-fn property_from_row(r: &rusqlite::Row) -> rusqlite::Result<DbProperty> {
+fn property_from_row(r: &crate::db::Row) -> rusqlite::Result<DbProperty> {
     let kind: String = r.get("type")?;
     Ok(DbProperty {
         id: r.get("id")?,
@@ -299,7 +299,7 @@ pub fn remove_property(state: &AppState, db_id: &str, property_id: &str) -> ApiR
 
 const ENTRY_COLUMNS: &str = "id, db_id, title, position, created_by, created_at, updated_at";
 
-fn entry_from_row(r: &rusqlite::Row) -> rusqlite::Result<DbEntry> {
+fn entry_from_row(r: &crate::db::Row) -> rusqlite::Result<DbEntry> {
     let mut extra = Map::new();
     extra.insert("position".into(), Value::String(r.get("position")?));
     extra.insert("createdBy".into(), r.get::<_, Option<String>>("created_by")?.map(Value::String).unwrap_or(Value::Null));
@@ -500,7 +500,7 @@ pub fn db_of_entry(conn: &Connection, entry_id: &str) -> ApiResult<Option<String
 
 const VIEW_COLUMNS: &str = "id, db_id, name, type, config, position, created_at";
 
-fn view_json(r: &rusqlite::Row) -> rusqlite::Result<Value> {
+fn view_json(r: &crate::db::Row) -> rusqlite::Result<Value> {
     Ok(json!({
         "id": r.get::<_, String>("id")?,
         "dbId": r.get::<_, String>("db_id")?,
@@ -615,7 +615,7 @@ pub fn remove_view(state: &AppState, db_id: &str, view_id: &str) -> ApiResult<Va
     Ok(removed)
 }
 
-fn preference_json(r: &rusqlite::Row) -> rusqlite::Result<Value> {
+fn preference_json(r: &crate::db::Row) -> rusqlite::Result<Value> {
     Ok(json!({
         "id": r.get::<_, String>("id")?,
         "userId": r.get::<_, String>("user_id")?,

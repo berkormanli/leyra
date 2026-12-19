@@ -1,7 +1,7 @@
 //! Workspace provisioning (port of modules/workspaces/workspaces.ts).
 
 use rand::Rng as _;
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::db::{self, optional};
@@ -15,7 +15,7 @@ fn slug_ok(slug: &str) -> bool {
     !b.is_empty() && b.len() <= 48 && edge(b[0]) && edge(b[b.len() - 1]) && b.iter().all(|&c| edge(c) || c == b'-')
 }
 
-fn row_json(r: &rusqlite::Row) -> rusqlite::Result<Value> {
+fn row_json(r: &crate::db::Row) -> rusqlite::Result<Value> {
     Ok(json!({
         "id": r.get::<_, String>("id")?,
         "name": r.get::<_, String>("name")?,

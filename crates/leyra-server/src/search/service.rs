@@ -1,6 +1,6 @@
 //! Permission-filtered search (port of modules/search/service.ts) over the FTS5 index.
 
-use rusqlite::Connection;
+use crate::db::Connection;
 use rusqlite::types::Value as SqlValue;
 use serde_json::{Value, json};
 
@@ -249,7 +249,7 @@ fn run_index(c: &Connection, kind: &Kind, q: Option<&str>, filter: &AccessFilter
         }
         None => (format!("{} d", kind.table), where_sql, format!("d.{}", kind.body), "NULL".to_string(), "d.updated_at DESC"),
     };
-    let total: i64 = c.query_row(&format!("SELECT count(*) FROM {from} WHERE {sql_where}"), rusqlite::params_from_iter(params.iter()), |r| r.get(0))?;
+    let total: i64 = c.query_row(&format!("SELECT count(*) FROM {from} WHERE {sql_where}"), crate::db::params_from_iter(params.iter()), |r| r.get(0))?;
     let sql = format!(
         "SELECT d.id, d.workspace_id, d.title, d.updated_at, {snippet} AS snip, {rank} AS rank_value, {extra} FROM {from} WHERE {sql_where} ORDER BY {order} LIMIT ? OFFSET ?",
         extra = kind.extra.split(", ").map(|c| format!("d.{c}")).collect::<Vec<_>>().join(", ")
@@ -258,7 +258,7 @@ fn run_index(c: &Connection, kind: &Kind, q: Option<&str>, filter: &AccessFilter
     params.push(SqlValue::Integer(offset));
     let mut stmt = c.prepare(&sql)?;
     let is_page = kind.table == PAGES.table;
-    let rows = stmt.query_map(rusqlite::params_from_iter(params.iter()), |r| {
+    let rows = stmt.query_map(crate::db::params_from_iter(params.iter()), |r| {
         let snip: String = r.get::<_, Option<String>>(4)?.unwrap_or_default();
         let snip = if q.is_some() { snip } else { crop_start(&snip) };
         let mut hit = json!({
@@ -279,6 +279,60 @@ fn run_index(c: &Connection, kind: &Kind, q: Option<&str>, filter: &AccessFilter
         Ok(hit)
     })?;
     Ok((rows.collect::<Result<_, _>>()?, total))
+}
+
+/// The search on Meilisearch, hits shaped as `SearchService.query` shaped them.
+#[cfg(feature = "meilisearch")]
+fn meili_query(m: &super::meili::Meili, q: &str, page_filter: Option<&AccessFilter>, entry_filter: Option<&AccessFilter>, limit: i64, offset: i64) -> Value {
+    use super::meili::{ENTRIES_INDEX, PAGES_INDEX};
+    let run = || -> anyhow::Result<Value> {
+        let pages = page_filter.map(|f| m.search(PAGES_INDEX, q, &f.meili(), limit, offset)).transpose()?;
+        let entries = entry_filter.map(|f| m.search(ENTRIES_INDEX, q, &f.meili(), limit, offset)).transpose()?;
+        let text = |h: &Value, k: &str| -> String {
+            let v = h["_formatted"][k].as_str().or_else(|| h[k].as_str()).unwrap_or_default();
+            slice_utf16(v, 240)
+        };
+        let title = |h: &Value| match &h["title"] {
+            Value::Null => "Untitled".to_string(),
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        let mut hits: Vec<Value> = Vec::new();
+        for h in pages.as_ref().map(|p| p.0.as_slice()).unwrap_or_default() {
+            let mut hit = json!({ "id": h["id"], "kind": "page", "title": title(h), "snippet": text(h, "plaintext"), "workspaceId": h["workspaceId"], "icon": h["icon"] });
+            if let Some(score) = h["_rankingScore"].as_f64() {
+                hit["score"] = json!(score);
+            }
+            if !h["updatedAt"].is_null() {
+                hit["updatedAt"] = h["updatedAt"].clone();
+            }
+            hits.push(hit);
+        }
+        for h in entries.as_ref().map(|e| e.0.as_slice()).unwrap_or_default() {
+            let mut hit = json!({ "id": h["id"], "kind": "entry", "title": title(h), "snippet": text(h, "text"), "workspaceId": h["workspaceId"], "dbId": h["dbId"] });
+            if !h["dbName"].is_null() {
+                hit["dbName"] = h["dbName"].clone();
+            }
+            if let Some(score) = h["_rankingScore"].as_f64() {
+                hit["score"] = json!(score);
+            }
+            if !h["updatedAt"].is_null() {
+                hit["updatedAt"] = h["updatedAt"].clone();
+            }
+            hits.push(hit);
+        }
+        hits.sort_by(|a, b| {
+            let s = |v: &Value| v["score"].as_f64().unwrap_or(0.0);
+            s(b).partial_cmp(&s(a)).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        hits.truncate(limit as usize);
+        let total = pages.map_or(0, |p| p.1) + entries.map_or(0, |e| e.1);
+        Ok(json!({ "hits": hits, "total": total, "query": q, "limit": limit, "offset": offset }))
+    };
+    run().unwrap_or_else(|err| {
+        crate::logger::warn("search query failed", json!({ "error": err.to_string() }));
+        json!({ "hits": [], "total": 0, "query": q, "limit": limit, "offset": offset, "error": "search_unavailable" })
+    })
 }
 
 /// `GET /api/v1/search`: pages and entries the caller may read, best matches first.
@@ -303,6 +357,13 @@ pub fn query(state: &AppState, user_id: &str, q: &str, workspace_id: Option<&str
     })?;
     if page_filter.is_none() && entry_filter.is_none() {
         return Ok(json!({ "hits": [], "total": 0, "query": q, "limit": limit, "offset": offset }));
+    }
+    #[cfg(feature = "meilisearch")]
+    if let Some(m) = &state.search.meili {
+        return Ok(meili_query(m, q, page_filter.as_ref(), entry_filter.as_ref(), limit, offset));
+    }
+    if !state.search.fts {
+        return Ok(json!({ "hits": [], "total": 0, "query": q, "limit": limit, "offset": offset, "error": "search_unavailable" }));
     }
     let expr = match_expression(q);
     let result = state.db.call(|c| {
@@ -332,7 +393,7 @@ pub fn query(state: &AppState, user_id: &str, q: &str, workspace_id: Option<&str
 mod tests {
     use super::*;
     use crate::search::indexer;
-    use rusqlite::params;
+    use crate::db::params;
 
     const A: &str = "11111111-1111-4111-8111-111111111111";
 

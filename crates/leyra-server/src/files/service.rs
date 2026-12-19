@@ -4,7 +4,7 @@
 //! → finalize. Signing records a `pending` row so abandoned uploads can be cleaned up after the
 //! orphan TTL (24h). See storage.rs for where the signed URLs point per driver.
 
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::db::{self, optional};
@@ -32,7 +32,7 @@ pub struct FileRow {
 const COLUMNS: &str = "id, workspace_id, name, mime, size, storage_key, status, thumbnail_key, uploaded_by, created_at";
 
 impl FileRow {
-    fn from_row(r: &rusqlite::Row) -> rusqlite::Result<FileRow> {
+    fn from_row(r: &crate::db::Row) -> rusqlite::Result<FileRow> {
         Ok(FileRow {
             id: r.get(0)?,
             workspace_id: r.get(1)?,

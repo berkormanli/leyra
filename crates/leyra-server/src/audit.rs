@@ -1,6 +1,6 @@
 //! Audit trail (port of modules/audit/service.ts). Writes never fail the calling request.
 
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::db;

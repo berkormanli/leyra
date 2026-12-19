@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 use serde_json::{Map, Value, json};
 
 use crate::db::{self, optional};
@@ -107,6 +107,13 @@ fn safe(label: &str, result: ApiResult<()>) {
 }
 
 pub fn run(state: &AppState, job: &Job) {
+    #[cfg(feature = "meilisearch")]
+    if let Some(m) = &state.search.meili {
+        return safe(label(job.kind), run_meili(state, m, job));
+    }
+    if !state.search.fts {
+        return;
+    }
     let result = state.db.call(|c| {
         state.search.ensure(c)?;
         match job.kind {
@@ -117,52 +124,95 @@ pub fn run(state: &AppState, job: &Job) {
             JobKind::DbDelete => Ok(c.execute("DELETE FROM search_entries WHERE db_id = ?1", [&job.id]).map(drop)?),
         }
     });
-    let label = match job.kind {
+    safe(label(job.kind), result);
+}
+
+fn label(kind: JobKind) -> &'static str {
+    match kind {
         JobKind::Page => "index page",
         JobKind::Entry => "index entry",
         JobKind::PageDelete => "delete page",
         JobKind::EntryDelete => "delete entry",
         JobKind::DbDelete => "delete db entries",
+    }
+}
+
+/// The job on Meilisearch, with the documents the Bun indexer sent.
+#[cfg(feature = "meilisearch")]
+fn run_meili(state: &AppState, m: &super::meili::Meili, job: &Job) -> ApiResult<()> {
+    use super::meili::{ENTRIES_INDEX, PAGES_INDEX};
+    let (index, doc) = match job.kind {
+        JobKind::Page => (PAGES_INDEX, state.db.call(|c| page_doc(c, &job.id))?),
+        JobKind::Entry => (ENTRIES_INDEX, state.db.call(|c| entry_doc(c, &job.id))?),
+        JobKind::PageDelete => (PAGES_INDEX, Doc::Delete),
+        JobKind::EntryDelete => (ENTRIES_INDEX, Doc::Delete),
+        JobKind::DbDelete => return Ok(m.remove_by_filter(ENTRIES_INDEX, &format!("dbId = \"{}\"", job.id))?),
     };
-    safe(label, result);
+    match doc {
+        Doc::Upsert(d) => m.upsert(index, vec![d])?,
+        Doc::Delete => m.remove(index, &[job.id.as_str()])?,
+        Doc::Skip => {}
+    }
+    Ok(())
+}
+
+/// What to do with a document in the index.
+pub enum Doc {
+    Upsert(Value),
+    Delete,
+    Skip,
 }
 
 fn millis(iso: &str) -> i64 {
     db::parse_time(iso).map(|t| t.timestamp_millis()).unwrap_or(0)
 }
 
-/// Indexes a page (title + the snapshot's `plaintext`); archived or missing pages are removed.
-pub fn index_page(c: &Connection, page_id: &str) -> ApiResult<()> {
+/// A page's document (the Bun indexer's): title + the snapshot's `plaintext`; archived or missing
+/// pages are removed.
+pub fn page_doc(c: &Connection, page_id: &str) -> ApiResult<Doc> {
     type Row = (String, Option<String>, String, Option<String>, Option<String>, Option<String>, String);
     let page: Option<Row> = optional(c.query_row(
         "SELECT workspace_id, parent_id, title, icon, archived_at, snapshot, updated_at FROM pages WHERE id = ?1",
         [page_id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
     ))?;
-    let Some((workspace_id, parent_id, title, icon, None, snapshot, updated_at)) = page else {
+    let Some((workspace_id, parent_id, title, icon, None, snapshot, updated_at)) = page else { return Ok(Doc::Delete) };
+    let plaintext = db::json_col(snapshot).get("plaintext").and_then(Value::as_str).unwrap_or_default().to_string();
+    Ok(Doc::Upsert(json!({
+        "id": page_id,
+        "kind": "page",
+        "workspaceId": workspace_id,
+        "parentId": parent_id,
+        "title": title,
+        "icon": icon,
+        "plaintext": plaintext,
+        "updatedAt": millis(&updated_at),
+    })))
+}
+
+/// Indexes a page in FTS5.
+pub fn index_page(c: &Connection, page_id: &str) -> ApiResult<()> {
+    let Doc::Upsert(d) = page_doc(c, page_id)? else {
         c.execute("DELETE FROM search_pages WHERE id = ?1", [page_id])?;
         return Ok(());
     };
-    let plaintext = db::json_col(snapshot).get("plaintext").and_then(Value::as_str).unwrap_or_default().to_string();
+    let s = |k: &str| d[k].as_str().map(str::to_string);
     c.execute(
         "INSERT INTO search_pages (id, workspace_id, parent_id, icon, title, plaintext, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT (id) DO UPDATE SET workspace_id = excluded.workspace_id, parent_id = excluded.parent_id, icon = excluded.icon,
            title = excluded.title, plaintext = excluded.plaintext, updated_at = excluded.updated_at",
-        params![page_id, workspace_id, parent_id, icon, title, plaintext, millis(&updated_at)],
+        params![page_id, s("workspaceId"), s("parentId"), s("icon"), s("title"), s("plaintext"), d["updatedAt"].as_i64()],
     )?;
     Ok(())
 }
 
-/// Indexes a database entry: title + its property values formatted as text.
-pub fn index_entry(c: &Connection, entry_id: &str) -> ApiResult<()> {
+/// A database entry's document (the Bun indexer's): title + its property values formatted as text.
+pub fn entry_doc(c: &Connection, entry_id: &str) -> ApiResult<Doc> {
     let entry: Option<(String, String, String)> =
         optional(c.query_row("SELECT db_id, title, updated_at FROM db_entries WHERE id = ?1", [entry_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))))?;
-    let Some((db_id, title, updated_at)) = entry else {
-        c.execute("DELETE FROM search_entries WHERE id = ?1", [entry_id])?;
-        return Ok(());
-    };
+    let Some((db_id, title, updated_at)) = entry else { return Ok(Doc::Delete) };
     let database: Option<(String, String)> = optional(c.query_row("SELECT workspace_id, name FROM databases WHERE id = ?1", [&db_id], |r| Ok((r.get(0)?, r.get(1)?))))?;
-    let Some((workspace_id, db_name)) = database else { return Ok(()) };
+    let Some((workspace_id, db_name)) = database else { return Ok(Doc::Skip) };
     let mut props: HashMap<String, DbProperty> = HashMap::new();
     {
         let mut stmt = c.prepare("SELECT id, name, type, config FROM db_properties WHERE db_id = ?1")?;
@@ -186,11 +236,35 @@ pub fn index_entry(c: &Connection, entry_id: &str) -> ApiResult<()> {
         }
     }
     let text = properties.values().filter_map(Value::as_str).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+    Ok(Doc::Upsert(json!({
+        "id": entry_id,
+        "kind": "entry",
+        "workspaceId": workspace_id,
+        "dbId": db_id,
+        "dbName": db_name,
+        "title": title,
+        "properties": properties,
+        "text": text,
+        "updatedAt": millis(&updated_at),
+    })))
+}
+
+/// Indexes a database entry in FTS5.
+pub fn index_entry(c: &Connection, entry_id: &str) -> ApiResult<()> {
+    let d = match entry_doc(c, entry_id)? {
+        Doc::Upsert(d) => d,
+        Doc::Delete => {
+            c.execute("DELETE FROM search_entries WHERE id = ?1", [entry_id])?;
+            return Ok(());
+        }
+        Doc::Skip => return Ok(()),
+    };
+    let s = |k: &str| d[k].as_str().map(str::to_string);
     c.execute(
         "INSERT INTO search_entries (id, workspace_id, db_id, db_name, title, text, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT (id) DO UPDATE SET workspace_id = excluded.workspace_id, db_id = excluded.db_id, db_name = excluded.db_name,
            title = excluded.title, text = excluded.text, updated_at = excluded.updated_at",
-        params![entry_id, workspace_id, db_id, db_name, title, text, millis(&updated_at)],
+        params![entry_id, s("workspaceId"), s("dbId"), s("dbName"), s("title"), s("text"), d["updatedAt"].as_i64()],
     )?;
     Ok(())
 }

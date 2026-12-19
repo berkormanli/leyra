@@ -4,7 +4,7 @@
 //! Callers with no access at all get 404 (existence is not leaked); insufficient roles get 403.
 
 use leyra_shared::roles::{Role, has_role, max_role};
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::db::{self, optional, placeholders};
@@ -31,7 +31,7 @@ pub struct PageRow {
 pub const PAGE_COLUMNS: &str = "id, workspace_id, parent_id, title, icon, position, version, archived_at, created_by, updated_at, created_at";
 
 impl PageRow {
-    pub fn from_row(r: &rusqlite::Row) -> rusqlite::Result<PageRow> {
+    pub fn from_row(r: &crate::db::Row) -> rusqlite::Result<PageRow> {
         Ok(PageRow {
             id: r.get("id")?,
             workspace_id: r.get("workspace_id")?,
@@ -87,7 +87,7 @@ pub struct DatabaseRow {
 pub const DATABASE_COLUMNS: &str = "id, workspace_id, name, icon, version, archived_at, snapshot, updated_at, created_at";
 
 impl DatabaseRow {
-    pub fn from_row(r: &rusqlite::Row) -> rusqlite::Result<DatabaseRow> {
+    pub fn from_row(r: &crate::db::Row) -> rusqlite::Result<DatabaseRow> {
         Ok(DatabaseRow {
             id: r.get("id")?,
             workspace_id: r.get("workspace_id")?,
@@ -232,7 +232,7 @@ pub fn list_grants(conn: &Connection, resource_type: &str, resource_id: &str) ->
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-fn grant_json(r: &rusqlite::Row) -> rusqlite::Result<Value> {
+fn grant_json(r: &crate::db::Row) -> rusqlite::Result<Value> {
     Ok(json!({
         "id": r.get::<_, String>("id")?,
         "workspaceId": r.get::<_, String>("workspace_id")?,

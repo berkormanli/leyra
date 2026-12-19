@@ -5,7 +5,7 @@ use leyra_shared::blocks::{BlockNode, BlockProps, BlockType, create_block, norma
 use leyra_shared::markdown::markdown_to_blocks;
 use leyra_shared::protocol::{page_doc_id, workspace_doc_id};
 use rusqlite::types::ToSql;
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::db::{self, placeholders};

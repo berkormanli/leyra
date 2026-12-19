@@ -10,7 +10,7 @@
 use leyra_shared::blocks::BlockNode;
 use leyra_shared::protocol::{from_base64, to_base64};
 use leyra_shared::ydoc::{self, yrs::Doc};
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::config::SyncConfig;
@@ -219,7 +219,7 @@ fn materialize_blocks(conn: &Connection, page_id: &str, list: &[BlockNode]) -> A
 }
 
 /// A `versions` row as drizzle returned it.
-pub fn version_json(r: &rusqlite::Row) -> rusqlite::Result<Value> {
+pub fn version_json(r: &crate::db::Row) -> rusqlite::Result<Value> {
     Ok(json!({
         "id": r.get::<_, String>("id")?,
         "resourceType": r.get::<_, String>("resource_type")?,

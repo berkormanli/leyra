@@ -3,7 +3,7 @@
 
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng};
 use argon2::Argon2;
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -68,7 +68,7 @@ pub fn normalize_email(email: &str) -> ApiResult<String> {
     Ok(normalized)
 }
 
-fn user_from_row(r: &rusqlite::Row) -> rusqlite::Result<UserRow> {
+fn user_from_row(r: &crate::db::Row) -> rusqlite::Result<UserRow> {
     Ok(UserRow { id: r.get("id")?, email: r.get("email")?, name: r.get("name")?, password_hash: r.get("password_hash")? })
 }
 

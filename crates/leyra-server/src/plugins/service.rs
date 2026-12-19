@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use leyra_shared::database::js;
 use leyra_shared::plugins::{PluginAction, PluginManifest, inspect_plugin_module, limits, parse_plugin_action, validate_manifest};
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -43,7 +43,7 @@ pub struct PluginRow {
 const COLUMNS: &str = "id, workspace_id, name, version, manifest, wasm, sha256, enabled, created_by, created_at, updated_at";
 
 impl PluginRow {
-    fn from_row(r: &rusqlite::Row) -> rusqlite::Result<PluginRow> {
+    fn from_row(r: &crate::db::Row) -> rusqlite::Result<PluginRow> {
         Ok(PluginRow {
             id: r.get("id")?,
             workspace_id: r.get("workspace_id")?,

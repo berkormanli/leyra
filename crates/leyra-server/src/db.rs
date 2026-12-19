@@ -1,5 +1,7 @@
-//! SQLite storage (replaces Postgres + drizzle). One connection behind a mutex: Leyra is mostly a
-//! single-user app, SQLite serializes writes anyway, and it keeps memory use tiny.
+//! Storage: SQLite by default (one file, nothing else to run), or with the `postgres` feature and
+//! `DRIZZLE_DATABASE_URL` / `POSTGRES_URL` set, the Bun version's Postgres database ([`pg`]). One
+//! connection behind a mutex: Leyra is mostly a single-user app, SQLite serializes writes anyway,
+//! and it keeps memory use tiny. The services use [`Connection`], which is the same on both.
 //!
 //! Conventions:
 //! - ids are lowercase uuid strings, timestamps ISO-8601 UTC with milliseconds (`now()`), which is
@@ -12,11 +14,16 @@
 
 use std::sync::Mutex;
 
-use rusqlite::{Connection, OptionalExtension as _, Transaction};
+use rusqlite::OptionalExtension as _;
 use serde_json::Value;
 
 use crate::http::{ApiError, ApiResult};
 
+mod conn;
+#[cfg(feature = "postgres")]
+mod pg;
+
+pub use conn::{Connection, Params, Row, Statement, params_from_iter};
 pub use rusqlite::params;
 
 pub struct Db {
@@ -32,7 +39,7 @@ impl Db {
                 }
             }
         }
-        let conn = Connection::open(path)?;
+        let conn = rusqlite::Connection::open(path)?;
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA synchronous = NORMAL;
@@ -40,8 +47,30 @@ impl Db {
              PRAGMA busy_timeout = 5000;
              PRAGMA cache_size = -4000;",
         )?;
+        conn.set_prepared_statement_cache_capacity(128);
         migrate(&conn)?;
-        Ok(Db { conn: Mutex::new(conn) })
+        Ok(Db { conn: Mutex::new(Connection::Lite(conn)) })
+    }
+
+    /// The Bun version's Postgres database at `url` (migrated like packages/db's `runMigrations`).
+    #[cfg(feature = "postgres")]
+    pub fn connect_postgres(url: &str) -> anyhow::Result<Db> {
+        Ok(Db { conn: Mutex::new(Connection::Pg(pg::PgConn::connect(url)?)) })
+    }
+
+    /// SQLite at `path`, or Postgres when `postgres_url` is given.
+    pub fn open_configured(path: &str, postgres_url: Option<&str>) -> anyhow::Result<Db> {
+        match postgres_url {
+            None => Db::open(path),
+            #[cfg(feature = "postgres")]
+            Some(url) => Db::connect_postgres(url),
+            #[cfg(not(feature = "postgres"))]
+            Some(_) => anyhow::bail!("a Postgres URL is set, but this build has no Postgres support (build with --features postgres)"),
+        }
+    }
+
+    pub fn is_postgres(&self) -> bool {
+        self.conn.lock().unwrap_or_else(|p| p.into_inner()).is_postgres()
     }
 
     /// Run `f` with the connection (outside a transaction).
@@ -50,12 +79,22 @@ impl Db {
         f(&conn)
     }
 
-    /// Run `f` in a transaction; rolled back when `f` returns an error.
-    pub fn tx<T>(&self, f: impl FnOnce(&Transaction) -> ApiResult<T>) -> ApiResult<T> {
-        let mut conn = self.conn.lock().unwrap_or_else(|p| p.into_inner());
-        let tx = conn.transaction()?;
-        let out = f(&tx)?;
-        tx.commit()?;
+    /// Run `f` in a transaction; rolled back when `f` returns an error (or panics).
+    pub fn tx<T>(&self, f: impl FnOnce(&Connection) -> ApiResult<T>) -> ApiResult<T> {
+        struct Guard<'a>(&'a Connection, bool);
+        impl Drop for Guard<'_> {
+            fn drop(&mut self) {
+                if !self.1 {
+                    let _ = self.0.execute_batch("ROLLBACK");
+                }
+            }
+        }
+        let conn = self.conn.lock().unwrap_or_else(|p| p.into_inner());
+        conn.execute_batch("BEGIN")?;
+        let mut guard = Guard(&conn, false);
+        let out = f(&conn)?;
+        conn.execute_batch("COMMIT")?;
+        guard.1 = true;
         Ok(out)
     }
 
@@ -406,7 +445,7 @@ CREATE TABLE IF NOT EXISTS plugin_runs (
 CREATE INDEX IF NOT EXISTS plugin_runs_plugin_idx ON plugin_runs (plugin_id, created_at);
 "#;
 
-fn migrate(conn: &Connection) -> anyhow::Result<()> {
+fn migrate(conn: &rusqlite::Connection) -> anyhow::Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version < SCHEMA_VERSION {
         conn.execute_batch(SCHEMA)?;

@@ -72,7 +72,7 @@ async fn create(State(state): State<AppState>, auth: Auth, params: Params, body:
 }
 
 /// `load`: the automation (404) and the caller's role on its database.
-fn load(c: &rusqlite::Connection, params: &Params, user_id: &str, min: Role) -> ApiResult<AutomationRow> {
+fn load(c: &crate::db::Connection, params: &Params, user_id: &str, min: Role) -> ApiResult<AutomationRow> {
     let automation = service::get(c, &param(params, "automationId")?)?;
     permissions::require_database(c, &automation.db_id, user_id, min)?;
     Ok(automation)

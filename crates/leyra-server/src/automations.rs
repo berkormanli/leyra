@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use leyra_shared::automations::{AutomationAction, AutomationTrigger, interpolate, validate_automation};
 use leyra_shared::database::{ViewConfig, apply_view, format_value, js};
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 use serde_json::{Map, Value, json};
 use tokio::sync::Notify;
 
@@ -104,7 +104,7 @@ pub struct AutomationRow {
 const COLUMNS: &str = r#"id, workspace_id, db_id, name, enabled, "trigger", actions, created_by, created_at, updated_at"#;
 
 impl AutomationRow {
-    fn from_row(r: &rusqlite::Row) -> rusqlite::Result<AutomationRow> {
+    fn from_row(r: &crate::db::Row) -> rusqlite::Result<AutomationRow> {
         Ok(AutomationRow {
             id: r.get("id")?,
             workspace_id: r.get("workspace_id")?,

@@ -7,9 +7,9 @@ name: rust
 on:
   push:
     branches: [main, master, rust-port]
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml"]
+    paths: ["crates/**", "packages/db/migrations/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml"]
   pull_request:
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml"]
+    paths: ["crates/**", "packages/db/migrations/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml"]
   workflow_dispatch:
 
 permissions:
@@ -24,6 +24,46 @@ env:
   RUST_TOOLCHAIN: "1.100.1"
 
 jobs:
+  bun-services:
+    # The server on the Bun deployment's own services (infra/docker-compose.yml): Postgres 16 with
+    # packages/db's migrations, and Meilisearch v1.8. The Bun backend's test suite runs against it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: leyra
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d leyra" --health-interval 5s --health-timeout 5s --health-retries 10
+      meilisearch:
+        image: getmeili/meilisearch:v1.8
+        env:
+          MEILI_NO_ANALYTICS: "true"
+          MEILI_MASTER_KEY: devkey
+        ports: ["7700:7700"]
+    env:
+      DRIZZLE_DATABASE_URL: postgres://postgres:postgres@localhost:5432/leyra
+      LEYRA_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/leyra
+      MEILI_HOST: http://localhost:7700
+      MEILI_MASTER_KEY: devkey
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Server tests on Postgres
+        run: cargo test -p leyra-server --features bun-services
+      - name: The Bun backend's test suite on Postgres + Meilisearch
+        env:
+          LEYRA_PARITY_FEATURES: bun-services
+        run: bun crates/leyra-server/parity/run.ts
+
   macos:
     runs-on: macos-15
     timeout-minutes: 60

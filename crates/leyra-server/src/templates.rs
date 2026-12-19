@@ -3,7 +3,7 @@
 
 use leyra_shared::blocks::{BlockNode, new_block_id, normalize_block};
 use leyra_shared::templates::{BUILTIN_TEMPLATES, find_builtin_template};
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::db::{self, optional};
@@ -15,7 +15,7 @@ use crate::workspaces::pages::js_slice;
 
 const COLUMNS: &str = "id, workspace_id, name, description, icon, title, blocks, created_by, created_at";
 
-fn row_json(r: &rusqlite::Row) -> rusqlite::Result<Value> {
+fn row_json(r: &crate::db::Row) -> rusqlite::Result<Value> {
     Ok(json!({
         "id": r.get::<_, String>("id")?,
         "workspaceId": r.get::<_, String>("workspace_id")?,

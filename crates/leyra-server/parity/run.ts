@@ -10,7 +10,10 @@ const root = join(import.meta.dir, "../../..");
 const dir = import.meta.dir;
 const exe = join(root, "target/debug", process.platform === "win32" ? "leyra-server.exe" : "leyra-server");
 
-const build = Bun.spawnSync(["cargo", "build", "-q", "-p", "leyra-server"], { cwd: root, stdout: "inherit", stderr: "inherit" });
+// LEYRA_PARITY_FEATURES=bun-services (with DRIZZLE_DATABASE_URL and MEILI_HOST set) runs the suite
+// on the Bun deployment's Postgres and Meilisearch instead of SQLite.
+const features = process.env.LEYRA_PARITY_FEATURES ? ["--features", process.env.LEYRA_PARITY_FEATURES] : [];
+const build = Bun.spawnSync(["cargo", "build", "-q", "-p", "leyra-server", ...features], { cwd: root, stdout: "inherit", stderr: "inherit" });
 if (build.exitCode !== 0) process.exit(build.exitCode ?? 1);
 
 const port = 20000 + Math.floor(Math.random() * 20000);

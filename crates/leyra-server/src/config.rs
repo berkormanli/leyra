@@ -4,7 +4,10 @@
 //! - `LEYRA_DATA_DIR` (default `./leyra-data`): database file and uploaded files.
 //! - `LEYRA_DB` (default `<data dir>/leyra.db`, `:memory:` for tests).
 //! - `STORAGE_DRIVER`: `disk` (default, files under `<data dir>/files`), `memory` or `s3`.
-//! - `DRIZZLE_DATABASE_URL`, `MEILI_*`: not used (SQLite and its FTS5 replace Postgres and Meilisearch).
+//! - `DRIZZLE_DATABASE_URL` / `POSTGRES_URL`: when set (and built with the `postgres` feature), the
+//!   Bun version's Postgres database instead of SQLite.
+//! - `MEILI_HOST`, `MEILI_MASTER_KEY`: when `MEILI_HOST` is set (and built with the `meilisearch`
+//!   feature), Meilisearch instead of SQLite FTS5.
 
 use std::path::PathBuf;
 
@@ -51,6 +54,8 @@ pub struct StorageConfig {
 pub struct SearchConfig {
     pub enabled: bool,
     pub debounce_ms: u64,
+    pub meili_host: Option<String>,
+    pub meili_key: String,
 }
 
 #[derive(Debug, Clone)]
@@ -78,6 +83,8 @@ pub struct Config {
     pub sync_port: u16,
     pub data_dir: PathBuf,
     pub db_path: String,
+    /// The Bun version's Postgres database, when set.
+    pub postgres_url: Option<String>,
     pub cors_origins: Vec<String>,
     pub app_url: String,
     pub auth: AuthConfig,
@@ -124,6 +131,7 @@ impl Config {
             api_port: num("API_PORT", 3000),
             sync_port: num("SYNC_PORT", 3001),
             db_path,
+            postgres_url: var("DRIZZLE_DATABASE_URL").or_else(|| var("POSTGRES_URL")),
             cors_origins: string("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
                 .split(',')
                 .map(|o| o.trim().to_string())
@@ -162,7 +170,12 @@ impl Config {
                 max_upload_bytes: num("MAX_UPLOAD_BYTES", 25 * 1024 * 1024),
                 orphan_ttl_seconds: num("ORPHAN_TTL", 24 * 60 * 60),
             },
-            search: SearchConfig { enabled: boolean("SEARCH_ENABLED", true), debounce_ms: num("SEARCH_DEBOUNCE_MS", 2000) },
+            search: SearchConfig {
+                enabled: boolean("SEARCH_ENABLED", true),
+                debounce_ms: num("SEARCH_DEBOUNCE_MS", 2000),
+                meili_host: var("MEILI_HOST"),
+                meili_key: string("MEILI_MASTER_KEY", "devkey"),
+            },
             sync: SyncConfig {
                 snapshot_every_updates: num("SYNC_SNAPSHOT_EVERY", 50),
                 snapshot_interval_ms: num("SYNC_SNAPSHOT_INTERVAL_MS", 30_000),
@@ -185,6 +198,9 @@ impl Config {
         c.host = "127.0.0.1".into();
         c.api_port = 0;
         c.db_path = data_dir.join("leyra.db").to_string_lossy().into_owned();
+        // Local data stays in this computer's SQLite file, whatever the environment says.
+        c.postgres_url = None;
+        c.search.meili_host = None;
         c.storage.driver = "disk".into();
         c.storage.dir = data_dir.join("files");
         c.data_dir = data_dir;

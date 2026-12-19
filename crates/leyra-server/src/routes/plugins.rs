@@ -110,7 +110,7 @@ async fn install(State(state): State<AppState>, auth: Auth, params: Params, body
 }
 
 /// `load`: the plugin (404) and an admin check on its workspace.
-fn load(c: &rusqlite::Connection, params: &Params, user_id: &str) -> ApiResult<PluginRow> {
+fn load(c: &crate::db::Connection, params: &Params, user_id: &str) -> ApiResult<PluginRow> {
     let plugin = service::get(c, &param(params, "pluginId")?)?;
     permissions::require_workspace_role(c, &plugin.workspace_id, user_id, Role::Admin)?;
     Ok(plugin)
