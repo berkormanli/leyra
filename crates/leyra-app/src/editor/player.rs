@@ -1133,7 +1133,8 @@ mod native {
             host.addSubview(&clip);
             web.removeFromSuperview();
             clip.addSubview(&web);
-            let base = NSURL::URLWithString(&NSString::from_str(PAGE));
+            // The offline test player is the app's own scheme: WebKit won't load it in an https page.
+            let base = NSURL::URLWithString(&NSString::from_str(if src.starts_with(SCHEME) { "leyra://localhost/player" } else { PAGE }));
             // SAFETY: a WKWebView we own, on the main thread.
             unsafe { web.loadHTMLString_baseURL(&NSString::from_str(&page), base.as_deref()) };
             ALIVE.fetch_add(1, Ordering::SeqCst);
@@ -1235,7 +1236,16 @@ mod native {
             for _ in 0..notches.unsigned_abs() {
                 let Some(event) = CGEvent::new_scroll_wheel_event2(None, CGScrollEventUnit::Line, 1, if notches > 0 { -1 } else { 1 }, 0, 0) else { break };
                 CGEvent::set_location(Some(&event), global);
-                let Some(ns) = NSEvent::eventWithCGEvent(&event) else { break };
+                let Some(mut ns) = NSEvent::eventWithCGEvent(&event) else { break };
+                // An event with no window may give its screen point as its window point: correct
+                // the location so the web view sees the point it was aimed at.
+                let got = ns.locationInWindow();
+                let (dx, dy) = (got.x - in_window.x, got.y - in_window.y);
+                if dx.abs() > 0.5 || dy.abs() > 0.5 {
+                    CGEvent::set_location(Some(&event), CGPoint::new(global.x - dx, global.y + dy));
+                    let Some(fixed) = NSEvent::eventWithCGEvent(&event) else { break };
+                    ns = fixed;
+                }
                 web.scrollWheel(&ns);
                 sent = 1;
             }

@@ -3,6 +3,9 @@
 //! edges). The bar continues the layout instead of being a separate strip: over the sidebar it
 //! has the sidebar's color, over the page the page's.
 //!
+//! On macOS the system's traffic lights stay (GPUI places them in the bar): the bar leaves them
+//! room and draws no window buttons of its own.
+//!
 //! Windows behaviour comes from the hit-test areas: `Drag` answers HTCAPTION (move, Aero Snap,
 //! double-click maximize/restore), `Min`/`Max`/`Close` answer the caption-button codes (Max gives
 //! Windows 11 Snap Layouts on hover). Interactive elements inside the bar occlude the drag area
@@ -17,6 +20,10 @@ use crate::style::LookExt as _;
 pub const BAR_HEIGHT: f32 = 34.;
 /// Width of each caption button (the Windows 11 size).
 pub const CONTROL_WIDTH: f32 = 46.;
+/// Room for the content at the bar's left: macOS keeps its traffic lights there.
+const LEAD: f32 = if cfg!(target_os = "macos") { 80. } else { 14. };
+/// Whether the bar draws its own minimize/maximize/close buttons.
+const OWN_CONTROLS: bool = !cfg!(target_os = "macos");
 
 /// A segment of the bar that moves the window.
 fn drag_area(id: &'static str) -> Stateful<Div> {
@@ -103,8 +110,8 @@ pub fn title_bar(sidebar: Option<f32>, title: SharedString, tools: Option<AnyEle
         // Starts and ends each frame for the inline video player (editor/player.rs).
         .child(crate::editor::player::frame_hook())
         .map(|bar| match sidebar {
-            Some(w) => bar.child(drag_area("bar-sidebar").w(px(w)).flex_none().flex().items_center().pl(px(14.)).bg(p.sidebar).border_r_1().border_color(p.line).child(mark)),
-            None => bar.child(drag_area("bar-mark").flex_none().flex().items_center().pl(px(14.)).pr(px(12.)).child(mark)),
+            Some(w) => bar.child(drag_area("bar-sidebar").w(px(w)).flex_none().flex().items_center().pl(px(LEAD)).bg(p.sidebar).border_r_1().border_color(p.line).child(mark)),
+            None => bar.child(drag_area("bar-mark").flex_none().flex().items_center().pl(px(LEAD)).pr(px(12.)).child(mark)),
         })
         .child(
             drag_area("bar-drag")
@@ -118,8 +125,7 @@ pub fn title_bar(sidebar: Option<f32>, title: SharedString, tools: Option<AnyEle
                 .child(div().truncate().child(title)),
         )
         .when_some(tools, |bar, tools| bar.child(drag_area("bar-tools").flex_none().flex().items_center().pr(px(8.)).child(tools)))
-        .child(control(Control::Min, window, cx))
-        .child(control(Control::Max, window, cx))
-        .child(control(Control::Close, window, cx))
+        .when(OWN_CONTROLS, |bar| bar.child(control(Control::Min, window, cx)).child(control(Control::Max, window, cx)).child(control(Control::Close, window, cx)))
+        .when(!OWN_CONTROLS, |bar| bar.child(div().w(px(6.)).flex_none()))
         .into_any_element()
 }
