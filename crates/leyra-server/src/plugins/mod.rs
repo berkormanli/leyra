@@ -1,5 +1,5 @@
 //! WebAssembly plugins (port of modules/plugins): install/run/permissions in [`service`], the
-//! wasmi sandbox in [`sandbox`].
+//! wasmtime sandbox in [`sandbox`].
 
 pub mod sandbox;
 pub mod service;

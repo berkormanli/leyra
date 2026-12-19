@@ -38,7 +38,8 @@ sha2 = "0.10"
 hmac = "0.12"
 hex = "0.4"
 percent-encoding = "2"
-wasmi = { version = "2", default-features = false, features = ["std", "validate", "stable", "auto-dispatch"] }
+# Plugins compile to machine code, as in Bun (JavaScriptCore); only the compiler and runtime.
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 # TLS for SMTP (implicit TLS / STARTTLS) and https S3 endpoints; ring keeps the build C-compiler-only.
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 webpki-roots = "1"

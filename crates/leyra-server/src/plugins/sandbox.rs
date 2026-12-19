@@ -1,22 +1,70 @@
 //! Plugin sandbox (port of modules/plugins/sandbox.ts + sandbox-worker.ts).
 //!
 //! Bun ran each plugin in a fresh Worker and terminated it at the time budget. Here each run gets
-//! a fresh wasmi engine/store; the instance receives only the `leyra` host ABI, its memory is
-//! created by the host (max [`limits::MAX_MEMORY_PAGES`]), and execution is metered with fuel in
-//! small slices: whenever a slice runs out the wall clock is checked, so a runaway module is
-//! stopped at the budget and nothing keeps running afterwards. [`run_in_worker`] is
+//! a fresh wasmtime store (modules compiled to machine code, as JavaScriptCore compiled them); the
+//! instance receives only the `leyra` host ABI, its memory is created by the host (max
+//! [`limits::MAX_MEMORY_PAGES`]), and a run is interrupted at its wall-clock budget (epoch
+//! interruption, checked by the compiled code), so nothing keeps running afterwards. The epoch
+//! ticker runs only while a plugin does. [`run_in_worker`] is
 //! `runInSandbox`: each run on a new thread of its own (the Worker), which ends with the run, and
 //! the host's own timer at the budget, as Bun's `setTimeout` + `worker.terminate()`.
 
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use leyra_shared::plugins::{inspect_plugin_module, limits};
 use serde::Serialize;
 use serde_json::Value;
-use wasmi::{Caller, Config, Engine, Linker, Memory, MemoryType, Module, ResumableCall, Store, Val};
+use wasmtime::{Caller, Config, Engine, Linker, Memory, MemoryType, Module, Store, Trap, UpdateDeadline, Val};
 
-/// Fuel per slice: roughly a millisecond of interpretation, so the budget is checked often.
-const FUEL_SLICE: u64 = 200_000;
+/// How often a running plugin's budget is checked.
+const TICK: Duration = Duration::from_millis(5);
+
+/// One engine for every run (its compiler settings); each run has its own store.
+static ENGINE: LazyLock<Engine> = LazyLock::new(|| {
+    let mut config = Config::new();
+    config.epoch_interruption(true);
+    // Plugin memory is small (MAX_MEMORY_PAGES): reserve only that, not 4 GiB per instance.
+    config.memory_reservation(u64::from(limits::MAX_MEMORY_PAGES) * 65_536);
+    config.memory_guard_size(65_536);
+    config.memory_reservation_for_growth(0);
+    Engine::new(&config).expect("wasmtime engine")
+});
+static RUNNING: AtomicUsize = AtomicUsize::new(0);
+static TICKING: AtomicBool = AtomicBool::new(false);
+
+/// Advances the engine's epoch every [`TICK`] while any plugin runs (each run's deadline callback
+/// then checks its own budget); the thread ends when none does.
+struct Running;
+
+impl Running {
+    fn start() -> Running {
+        RUNNING.fetch_add(1, Ordering::AcqRel);
+        if !TICKING.swap(true, Ordering::AcqRel) {
+            let _ = std::thread::Builder::new().name("leyra-plugin-ticker".into()).spawn(|| {
+                loop {
+                    std::thread::sleep(TICK);
+                    ENGINE.increment_epoch();
+                    if RUNNING.load(Ordering::Acquire) == 0 {
+                        TICKING.store(false, Ordering::Release);
+                        // A run that started just now saw TICKING still set: keep ticking for it.
+                        if RUNNING.load(Ordering::Acquire) == 0 || TICKING.swap(true, Ordering::AcqRel) {
+                            break;
+                        }
+                    }
+                }
+            });
+        }
+        Running
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -57,32 +105,32 @@ fn decode(bytes: &[u8]) -> String {
     s.strip_prefix('\u{feff}').unwrap_or(&s).to_string()
 }
 
-fn oob() -> wasmi::Error {
-    wasmi::Error::new("out-of-bounds memory access")
+fn oob() -> wasmtime::Error {
+    wasmtime::Error::msg("out-of-bounds memory access")
 }
 
-fn range(mem: &[u8], ptr: i32, len: i32) -> Result<std::ops::Range<usize>, wasmi::Error> {
+fn range(mem: &[u8], ptr: i32, len: i32) -> Result<std::ops::Range<usize>, wasmtime::Error> {
     if ptr < 0 || len < 0 || (ptr as usize) + (len as usize) > mem.len() {
         return Err(oob());
     }
     Ok(ptr as usize..ptr as usize + len as usize)
 }
 
-fn memory_of(caller: &Caller<'_, HostState>) -> Result<Memory, wasmi::Error> {
+fn memory_of(caller: &Caller<'_, HostState>) -> Result<Memory, wasmtime::Error> {
     caller.data().memory.ok_or_else(oob)
 }
 
-fn linker(engine: &Engine) -> Result<Linker<HostState>, wasmi::Error> {
+fn linker(engine: &Engine) -> Result<Linker<HostState>, wasmtime::Error> {
     let mut linker = Linker::<HostState>::new(engine);
     linker.func_wrap("leyra", "input_len", |caller: Caller<'_, HostState>| -> i32 { caller.data().input.len() as i32 })?;
-    linker.func_wrap("leyra", "read_input", |mut caller: Caller<'_, HostState>, ptr: i32| -> Result<(), wasmi::Error> {
+    linker.func_wrap("leyra", "read_input", |mut caller: Caller<'_, HostState>, ptr: i32| -> Result<(), wasmtime::Error> {
         let memory = memory_of(&caller)?;
         let (mem, state) = memory.data_and_store_mut(&mut caller);
         let r = range(mem, ptr, state.input.len() as i32)?;
         mem[r].copy_from_slice(&state.input);
         Ok(())
     })?;
-    linker.func_wrap("leyra", "emit", |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> Result<i32, wasmi::Error> {
+    linker.func_wrap("leyra", "emit", |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> Result<i32, wasmtime::Error> {
         let memory = memory_of(&caller)?;
         let (mem, state) = memory.data_and_store_mut(&mut caller);
         if state.emitted.len() >= limits::MAX_ACTIONS || len > limits::MAX_ACTION_BYTES {
@@ -93,7 +141,7 @@ fn linker(engine: &Engine) -> Result<Linker<HostState>, wasmi::Error> {
         state.emitted.push(decode(&mem[r]));
         Ok(0)
     })?;
-    linker.func_wrap("leyra", "log", |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> Result<(), wasmi::Error> {
+    linker.func_wrap("leyra", "log", |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> Result<(), wasmtime::Error> {
         let memory = memory_of(&caller)?;
         let (mem, state) = memory.data_and_store_mut(&mut caller);
         if state.logs.len() < limits::MAX_LOG_LINES {
@@ -107,14 +155,14 @@ fn linker(engine: &Engine) -> Result<Linker<HostState>, wasmi::Error> {
 
 /// `WebAssembly.validate`
 pub fn validate(wasm: &[u8]) -> bool {
-    Module::validate(&Engine::default(), wasm).is_ok()
+    Module::validate(&ENGINE, wasm).is_ok()
 }
 
 /// `runInSandbox`: runs a plugin module once with `input` (JSON) and a wall-clock budget. The
 /// module is re-checked against the ABI before every run.
 /// `runInSandbox`: the run on a new thread (Bun's `new Worker`), resolved with its outcome, a worker
 /// error, or a timeout at the budget, whichever comes first. The thread stops itself at the budget
-/// (fuel slices), so nothing outlives the run.
+/// (epoch interruption), so nothing outlives the run.
 pub async fn run_in_worker(wasm: Vec<u8>, input: Value, timeout_ms: u64) -> SandboxOutcome {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let spawned = std::thread::Builder::new().name("leyra-plugin-worker".into()).spawn(move || {
@@ -140,56 +188,44 @@ pub fn run_in_sandbox(wasm: &[u8], input: &Value, timeout_ms: u64) -> SandboxOut
     }
     let trap = |e: &dyn std::fmt::Display| SandboxOutcome::failed(format!("trap: {e}"));
 
-    let mut config = Config::default();
-    config.consume_fuel(true);
-    let engine = Engine::new(&config);
+    let _running = Running::start();
+    let engine = &*ENGINE;
     let host = HostState { input: input.to_string().into_bytes(), memory: None, emitted: vec![], logs: vec![], rejected: 0 };
-    let mut store = Store::new(&engine, host);
-    if store.set_fuel(FUEL_SLICE).is_err() {
-        return SandboxOutcome::failed("fuel metering unavailable".into());
-    }
+    let mut store = Store::new(engine, host);
+    // Checked at every tick: carry on until the budget is spent, then interrupt the plugin.
+    store.set_epoch_deadline(1);
+    store.epoch_deadline_callback(move |_| if Instant::now() >= deadline { Err(Trap::Interrupt.into()) } else { Ok(UpdateDeadline::Continue(1)) });
     let min_pages = inspection.memory_min_pages.unwrap_or(1).max(1);
-    let memory = match Memory::new(&mut store, MemoryType::new(min_pages, Some(limits::MAX_MEMORY_PAGES))) {
+    let memory = match MemoryType::new(min_pages, Some(limits::MAX_MEMORY_PAGES)).and_then(|t| Memory::new(&mut store, t)) {
         Ok(m) => m,
         Err(e) => return trap(&e),
     };
     store.data_mut().memory = Some(memory);
-    let mut linker = match linker(&engine) {
+    let mut linker = match linker(engine) {
         Ok(l) => l,
         Err(e) => return trap(&e),
     };
-    if let Err(e) = linker.define("leyra", "memory", memory) {
+    if let Err(e) = linker.define(&store, "leyra", "memory", memory) {
         return trap(&e);
     }
-    let module = match Module::new(&engine, wasm) {
+    let module = match Module::new(engine, wasm) {
         Ok(m) => m,
         Err(e) => return trap(&e),
     };
-    let instance = match linker.instantiate_and_start(&mut store, &module) {
+    let interrupted = |e: &wasmtime::Error| e.downcast_ref::<Trap>() == Some(&Trap::Interrupt);
+    let instance = match linker.instantiate(&mut store, &module) {
         Ok(i) => i,
+        Err(e) if interrupted(&e) => return SandboxOutcome::timeout(timeout_ms),
         Err(e) => return trap(&e),
     };
-    let Some(handle) = instance.get_func(&store, "handle") else { return trap(&"handle is not a function") };
+    let Some(handle) = instance.get_func(&mut store, "handle") else { return trap(&"handle is not a function") };
     let ty = handle.ty(&store);
-    let inputs: Vec<Val> = ty.params().iter().map(|t| Val::default_for_ty(*t)).collect();
-    let mut outputs: Vec<Val> = ty.results().iter().map(|t| Val::default_for_ty(*t)).collect();
-
-    let mut call = handle.call_resumable(&mut store, &inputs, &mut outputs);
-    loop {
-        match call {
-            Ok(ResumableCall::Finished) => break,
-            Ok(ResumableCall::OutOfFuel(paused)) => {
-                if Instant::now() >= deadline {
-                    return SandboxOutcome::timeout(timeout_ms);
-                }
-                if store.set_fuel(FUEL_SLICE.max(paused.required_fuel())).is_err() {
-                    return SandboxOutcome::failed("fuel metering unavailable".into());
-                }
-                call = paused.resume(&mut store, &mut outputs);
-            }
-            Ok(ResumableCall::HostTrap(paused)) => return trap(&paused.into_host_error()),
-            Err(e) => return trap(&e),
-        }
+    let inputs: Vec<Val> = ty.params().map(|t| Val::default_for_ty(&t).unwrap_or(Val::I32(0))).collect();
+    let mut outputs: Vec<Val> = ty.results().map(|t| Val::default_for_ty(&t).unwrap_or(Val::I32(0))).collect();
+    match handle.call(&mut store, &inputs, &mut outputs) {
+        Ok(()) => {}
+        Err(e) if interrupted(&e) => return SandboxOutcome::timeout(timeout_ms),
+        Err(e) => return trap(&e.root_cause()),
     }
     if Instant::now() >= deadline {
         return SandboxOutcome::timeout(timeout_ms);
