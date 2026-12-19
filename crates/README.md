@@ -28,8 +28,12 @@ desktop app's own local server always uses SQLite.
 
 Files go to disk by default; a `bun-services` build defaults to S3/MinIO like the Bun server
 (`STORAGE_DRIVER` chooses either way). Plugins
-(the same .wasm modules) run in wasmi on their own thread instead of a Bun Worker. Desktop:
-no native title bar. HTML paste/copy goes through the system clipboard (CF_HTML on Windows, the X11
+(the same .wasm modules) run in wasmi on their own thread instead of a Bun Worker, with the same
+limits (fresh sandbox per run, the same memory cap, stopped at the time budget).
+
+The one intended difference from the Bun web app: the desktop app starts on a screen that chooses
+between this computer (its own embedded server on SQLite, fully offline) and a remote server.
+Desktop: no native title bar. HTML paste/copy goes through the system clipboard (CF_HTML on Windows, the X11
 `text/html` target, the pasteboard's `public.html` on macOS). Video embeds play inline in a web view
 created on play (WebView2, WebKitGTK, WKWebView). On Linux the app runs on X11; under Wayland it uses XWayland unless `LEYRA_WAYLAND=1` (videos then open in the
 browser).
