@@ -1475,9 +1475,14 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
                     break;
                 }
             }
-            expect!("…and two notches down, two back, the page is where it started", 5, move |app: &mut LeyraApp, _, cx| {
+            // Over the whole sequence the page moved by exactly the steps the web view reported
+            // (with equal notches, back where it started; WebView2 on CI makes its first notch
+            // 200 px and the others 100, as a browser on that machine would).
+            expect!("…and over two notches down and two back, the page moved by exactly what the web view reported", 5, move |app: &mut LeyraApp, _, cx| {
                 let now = page_of(app, cx).map(|p| p.read(cx).scroll.offset().y);
-                (now.is_some() && now == before, format!("offset {now:?}, started at {before:?}; steps {:?}", player::wheel_log()))
+                let relayed = player::wheel_relayed_px() - px0;
+                let moved = before.zip(now).map(|(b, n)| f32::from(b - n));
+                (moved.is_some_and(|m| (m - relayed).abs() <= 1.), format!("offset {now:?}, started at {before:?}: moved {moved:?} for {relayed} CSS px relayed; steps {:?}", player::wheel_log()))
             });
             // Overlays are drawn by the app, under the native view: it is cut out where they are.
             act!(|_: &mut LeyraApp, _, cx| ui::toast::info(cx, "A toast over the video"));
