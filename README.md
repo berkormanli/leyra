@@ -3,7 +3,7 @@
 Collaborative, offline-first workspace for **pages** (block editor with real-time CRDT sync) and
 **databases** (typed properties with table / board / gallery views), written in Rust: a desktop app
 in [GPUI](https://www.gpui.rs) and a server it can run in-process (fully offline, on SQLite) or reach
-over the network. The web app lives in `pulsar-hub/products/leyra` and talks to the same server.
+over the network.
 
 Architecture, decisions and file targets live in [`TECHNICAL_SOURCE_OF_TRUTH.md`](TECHNICAL_SOURCE_OF_TRUTH.md);
 the HTTP/WebSocket reference is [`docs/api.md`](docs/api.md); requirement → code → test mapping is [`docs/rtm.md`](docs/rtm.md).
@@ -34,7 +34,7 @@ saying "port of apps/…" or "packages/…" point into that version, kept at the
 | Crate | What it is |
 |---|---|
 | `crates/leyra-shared` | blocks, Yjs documents (yrs), markdown, templates, sync protocol, database model, automations, plugin manifest |
-| `crates/leyra-server` | REST API `/api/v1`, sync WebSocket `/sync`, SQLite + FTS5 (or Postgres + Meilisearch), disk/memory/S3 storage, SMTP, wasm plugins, the web app's static files |
+| `crates/leyra-server` | REST API `/api/v1`, sync WebSocket `/sync`, SQLite + FTS5 (or Postgres + Meilisearch), disk/memory/S3 storage, SMTP, wasm plugins |
 | `crates/leyra-app` | GPUI desktop app; runs the server in-process (this computer) or talks to a remote server |
 
 ## Run
@@ -75,12 +75,13 @@ cp infra/.env.example infra/.env
 docker compose -f infra/docker-compose.yml --env-file infra/.env up -d --build
 ```
 
-This runs the server (built with `services`) on Postgres, Meilisearch, MinIO and MailHog. The image
-builds the web app from `../pulsar-hub` and the server serves it at http://localhost:3000.
+This runs the server (built with `services`) on Postgres, Meilisearch, MinIO and MailHog, at
+http://localhost:3000 (the API, and the sync socket at `/sync`); point the desktop app at it.
 MailHog (magic-link emails) is at http://localhost:8025, the MinIO console at http://localhost:9001.
 If a local Postgres already uses port 5432, set `POSTGRES_HOST_PORT=55432` in `infra/.env`.
 
-Pushes to `main` publish the image as `ghcr.io/<owner>/leyra-server` (`.github/workflows/image.yml`).
+The image is built from [`infra/Dockerfile`](infra/Dockerfile); CI builds and starts it on every
+change. It isn't published to a registry yet.
 
 ## Test
 
@@ -113,27 +114,3 @@ spike                 The phase-0 footprint spike that chose Rust + GPUI (RESULT
 
 See [`crates/PORTING.md`](crates/PORTING.md) for the conventions used in the port.
 
-## Pulsar Hub
-
-The web UI lives in `pulsar-hub/products/leyra` (a React app, package `@pulsar/leyra`): a Hub
-module that opens Leyra in a Pulsar Hub window, and a standalone static SPA that the server serves.
-
-- `LEYRA_WEB_DIR=<path to products/leyra/dist>` makes the server serve the SPA itself: GET/HEAD
-  outside `/api/`, `/health` and `/sync` get the file, or `index.html` for client routes (hashed
-  `/assets/*` are cached for a year, `index.html` is `no-cache`). The Docker image does this.
-- The API port also serves the sync WebSocket at `/sync` (`SYNC_PORT=0` turns off the separate sync
-  listener, as in the image). So one upstream carries the SPA, the API and sync, which is what the
-  Hub's gateway needs: `HUB_LEYRA_URL=http://leyra-server:3000`. The React app connects to `/sync` on
-  its own origin (`/p/leyra/sync` inside the Hub) with the access token in the query.
-- Hub sign-in: with `LEYRA_HUB_SSO_SECRET` set (the Hub's `HUB_SSO_SECRET`), `POST /api/v1/auth/hub`
-  verifies the gateway's `X-Pulsar-Hub-Assertion` (`crates/leyra-server/src/auth/hubsso.rs`, a port
-  of the Hub's `hubsso` package) and answers like `/api/v1/auth/login` (same cookies and token body).
-  A new person gets an account without a password and joins `LEYRA_HUB_WORKSPACE_SLUG` (created when
-  missing), or the only workspace; when there is none yet, a "Pulsar" workspace is created and they
-  own it. With several workspaces and no slug configured nobody is added; invite them as usual.
-  Existing members keep their role; new ones are admins when they are Hub admins, editors otherwise.
-  Without the secret the route answers 404.
-- Behind the gateway Leyra's cookies live under `/p/leyra` as `pp_leyra_leyra_access` /
-  `pp_leyra_leyra_refresh`; nothing in the app reads them from `document.cookie` (CSRF is the
-  `x-leyra-client` header). For plain-HTTP local testing keep `SECURE_COOKIES=false` (the default
-  outside production).

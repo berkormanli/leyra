@@ -7,66 +7,66 @@
 
 <h2>What's included</h2>
 <ul>
+  <li><strong>A desktop app</strong> for Windows, macOS and Linux that runs its own server on your computer, or connects to a server your team shares.</li>
   <li><strong>Block editor</strong> with a slash menu, Markdown shortcuts, inline formatting, drag and drop, undo and redo, smart paste, and Markdown import and export.</li>
-  <li><strong>Real-time collaboration</strong> over Yjs and WebSocket, with presence and offline editing through IndexedDB.</li>
+  <li><strong>Real-time collaboration</strong> over Yjs and WebSocket, with presence, and offline editing from a copy of each page kept on disk.</li>
   <li><strong>Workspaces</strong> with five roles, guest access to single pages or databases, trash, page history, templates and an audit log.</li>
   <li><strong>Databases</strong> with ten property types, filters, sorts, grouping and saved views.</li>
-  <li><strong>Search</strong> across pages and database entries, powered by Meilisearch and filtered by permissions.</li>
-  <li><strong>File uploads</strong> to MinIO or any S3-compatible store through signed URLs.</li>
+  <li><strong>Search</strong> across pages and database entries, on SQLite FTS5 or Meilisearch, filtered by permissions.</li>
+  <li><strong>File uploads</strong> to the server's disk, or to MinIO or any S3-compatible store, through signed URLs.</li>
   <li><strong>Automations</strong> that react to entry changes, and <strong>plugins</strong> that run as sandboxed WebAssembly.</li>
 </ul>
 
 <h2>How it fits together</h2>
 <p>
-  Leyra runs as two processes of its own, plus four off-the-shelf services. The web app is a React single-page app, built from the pulsar-hub repository and served by the API. The API and
-  the sync server are both Bun processes from <code>apps/backend</code>. They can share one process in development.
+  Leyra is written in Rust, in three crates. <code>leyra-shared</code> holds the model both sides use: blocks, Yjs documents, the sync
+  protocol and the database engine. <code>leyra-server</code> is one process that serves the REST API and the sync WebSocket. By default
+  it keeps everything in a SQLite file and needs nothing else. <code>leyra-app</code> is the desktop app, built with GPUI, and it is
+  Leyra's frontend. It either runs the server in-process on this computer, fully offline, or connects to a server over the network.
 </p>
 <figure class="diagram">
   <svg viewBox="0 0 720 250" role="img" aria-labelledby="arch-t arch-d">
     <title id="arch-t">Leyra architecture</title>
-    <desc id="arch-d">The browser talks to the REST API over HTTP and to the sync server over WebSocket. Both use PostgreSQL. The API also uses Meilisearch, MinIO and SMTP, and notifies the sync server through Postgres NOTIFY.</desc>
+    <desc id="arch-d">The desktop app talks to the Leyra server's REST API over HTTP and to its sync endpoint over WebSocket, on the same port. The server stores data in SQLite with FTS5 search and files on disk, or, in a services build, in PostgreSQL, Meilisearch and MinIO. It sends mail over SMTP.</desc>
     <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" class="d-arrow"/></marker></defs>
     <rect x="10" y="85" width="150" height="80" rx="10" class="d-box-accent"/>
-    <text x="85" y="117" text-anchor="middle" class="d-title">Browser</text>
-    <text x="85" y="135" text-anchor="middle" class="d-sub">React app · :3000</text>
-    <text x="85" y="151" text-anchor="middle" class="d-sub">Yjs + IndexedDB</text>
+    <text x="85" y="117" text-anchor="middle" class="d-title">Desktop app</text>
+    <text x="85" y="135" text-anchor="middle" class="d-sub">GPUI · leyra-app</text>
+    <text x="85" y="151" text-anchor="middle" class="d-sub">yrs + copy on disk</text>
 
-    <rect x="270" y="30" width="170" height="64" rx="10" class="d-box"/>
-    <text x="355" y="58" text-anchor="middle" class="d-title">REST API</text>
-    <text x="355" y="76" text-anchor="middle" class="d-sub">Bun + Elysia · :3000</text>
-    <rect x="270" y="156" width="170" height="64" rx="10" class="d-box"/>
-    <text x="355" y="184" text-anchor="middle" class="d-title">Sync server</text>
-    <text x="355" y="202" text-anchor="middle" class="d-sub">Bun WebSocket · :3001</text>
+    <rect x="270" y="85" width="170" height="80" rx="10" class="d-box"/>
+    <text x="355" y="117" text-anchor="middle" class="d-title">Leyra server</text>
+    <text x="355" y="135" text-anchor="middle" class="d-sub">axum · :3000</text>
+    <text x="355" y="151" text-anchor="middle" class="d-sub">/api/v1 and /sync</text>
 
-    <rect x="540" y="10" width="170" height="44" rx="8" class="d-box-ext"/>
-    <text x="625" y="37" text-anchor="middle" class="d-sub">Meilisearch · :7700</text>
-    <rect x="540" y="64" width="170" height="44" rx="8" class="d-box-ext"/>
-    <text x="625" y="91" text-anchor="middle" class="d-sub">MinIO / S3 · :9000</text>
-    <rect x="540" y="118" width="170" height="44" rx="8" class="d-box-ext"/>
-    <text x="625" y="145" text-anchor="middle" class="d-sub">SMTP (MailHog) · :1025</text>
-    <rect x="540" y="186" width="170" height="54" rx="8" class="d-box"/>
-    <text x="625" y="210" text-anchor="middle" class="d-title">PostgreSQL</text>
-    <text x="625" y="227" text-anchor="middle" class="d-sub">:5432</text>
+    <rect x="520" y="10" width="190" height="40" rx="8" class="d-box"/>
+    <text x="615" y="34" text-anchor="middle" class="d-sub">SQLite + FTS5 · files on disk</text>
+    <rect x="520" y="58" width="190" height="40" rx="8" class="d-box-ext"/>
+    <text x="615" y="82" text-anchor="middle" class="d-sub">PostgreSQL · :5432</text>
+    <rect x="520" y="106" width="190" height="40" rx="8" class="d-box-ext"/>
+    <text x="615" y="130" text-anchor="middle" class="d-sub">Meilisearch · :7700</text>
+    <rect x="520" y="154" width="190" height="40" rx="8" class="d-box-ext"/>
+    <text x="615" y="178" text-anchor="middle" class="d-sub">MinIO / S3 · :9000</text>
+    <rect x="520" y="202" width="190" height="40" rx="8" class="d-box-ext"/>
+    <text x="615" y="226" text-anchor="middle" class="d-sub">SMTP (MailHog) · :1025</text>
 
-    <path d="M160 110 C 210 100, 220 70, 268 64" class="d-line" marker-end="url(#ah)"/>
-    <text x="196" y="82" class="d-label">HTTPS</text>
-    <path d="M160 142 C 210 152, 220 184, 268 188" class="d-line" marker-end="url(#ah)" marker-start="url(#ah)"/>
-    <text x="186" y="186" class="d-label">WebSocket</text>
-    <path d="M440 50 L 538 34" class="d-line" marker-end="url(#ah)"/>
-    <path d="M440 62 L 538 86" class="d-line" marker-end="url(#ah)"/>
-    <path d="M440 76 L 538 138" class="d-line" marker-end="url(#ah)"/>
-    <path d="M440 86 C 500 120, 510 190, 538 205" class="d-line" marker-end="url(#ah)"/>
-    <path d="M440 196 L 538 212" class="d-line" marker-end="url(#ah)"/>
-    <path d="M355 94 L 355 154" class="d-line" marker-end="url(#ah)" stroke-dasharray="4 3"/>
-    <text x="362" y="128" class="d-label">NOTIFY leyra_rooms</text>
+    <path d="M160 108 C 200 100, 230 100, 268 108" class="d-line" marker-end="url(#ah)"/>
+    <text x="196" y="94" class="d-label">HTTP</text>
+    <path d="M160 142 C 200 150, 230 150, 268 142" class="d-line" marker-end="url(#ah)" marker-start="url(#ah)"/>
+    <text x="186" y="168" class="d-label">WebSocket</text>
+    <path d="M440 100 C 490 90, 500 34, 518 30" class="d-line" marker-end="url(#ah)"/>
+    <path d="M440 112 C 490 105, 505 80, 518 78" class="d-line" marker-end="url(#ah)"/>
+    <path d="M440 125 L 518 126" class="d-line" marker-end="url(#ah)"/>
+    <path d="M440 138 C 490 145, 505 172, 518 174" class="d-line" marker-end="url(#ah)"/>
+    <path d="M440 150 C 490 160, 500 218, 518 222" class="d-line" marker-end="url(#ah)"/>
   </svg>
-  <figcaption>Dashed boxes are optional in development: without them, search uses an in-memory index and uploads and email are unavailable. PostgreSQL is always required.</figcaption>
+  <figcaption>Dashed boxes are optional. By default the server keeps its data and search index in one SQLite file and uploads on disk. Built with <code>--features services</code>, it uses PostgreSQL, Meilisearch and MinIO instead. Without SMTP, magic links and automation emails aren't sent. When you choose <em>This computer</em> in the app, the same server runs inside the app, always on SQLite.</figcaption>
 </figure>
 
 <h2>Where to go next</h2>
 <div class="grid-links">
-  <a href="quick-start.html"><b>Quick start</b><span>Install, seed the demo workspace and sign in, in about five minutes.</span></a>
-  <a href="deployment.html"><b>Deploy with Docker</b><span>Run the whole stack with Docker Compose and check it with the smoke test.</span></a>
+  <a href="quick-start.html"><b>Quick start</b><span>Run the desktop app or the server from source and sign in, in about five minutes.</span></a>
+  <a href="deployment.html"><b>Deploy with Docker</b><span>Run the server on Postgres, Meilisearch and MinIO with Docker Compose.</span></a>
   <a href="editor.html"><b>Use the editor</b><span>Blocks, slash commands, Markdown shortcuts and keyboard shortcuts.</span></a>
   <a href="api.html"><b>REST API</b><span>Every endpoint, the role it needs, and how errors look.</span></a>
   <a href="plugins.html"><b>Write a plugin</b><span>The WebAssembly ABI, the manifest and the sandbox limits.</span></a>

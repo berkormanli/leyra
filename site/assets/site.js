@@ -295,7 +295,7 @@
       hold: 2200
     },
     {
-      status: "<strong>Deniz's train goes into a tunnel.</strong> The page stays editable; changes are kept in IndexedDB on the laptop.",
+      status: "<strong>Deniz's train goes into a tunnel.</strong> The page stays editable; the app keeps its changes on the laptop's disk.",
       ayla: { net: "online", blocks: base, caret: "a" },
       deniz: { net: "offline", blocks: base, caret: "b", note: "Offline. Edits are saved on this device." },
       hold: 2400

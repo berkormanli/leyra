@@ -1,16 +1,15 @@
 # Full stack: the Leyra server on Postgres, Meilisearch, MinIO (S3) and MailHog.
 #   cp infra/.env.example infra/.env && docker compose -f infra/docker-compose.yml --env-file infra/.env up -d --build
-# Open http://localhost:3000 (the server also serves the web app and the sync socket at /sync).
+# The server listens on http://localhost:3000 (API, and the sync socket at /sync): point the
+# desktop app at it.
 name: leyra
 
 services:
-  # Builds the web app from pulsar-hub (products/leyra), next to this repo. Migrations run at startup.
+  # Migrations run at startup.
   server:
     build:
       context: ..
       dockerfile: infra/Dockerfile
-      additional_contexts:
-        hub: ../../pulsar-hub
     environment:
       DRIZZLE_DATABASE_URL: ${DRIZZLE_DATABASE_URL:-postgres://postgres:postgres@postgres:5432/leyra}
       JWT_SECRET: ${JWT_SECRET:-changeme}

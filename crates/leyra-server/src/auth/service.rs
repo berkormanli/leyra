@@ -124,11 +124,6 @@ fn issue_tokens(state: &AppState, conn: &Connection, user: &PublicUser, family_i
     Ok(IssuedTokens { token, refresh, expires_in: auth.access_ttl_seconds, user: user.clone() })
 }
 
-/// Starts a normal session for an already-authenticated user (Pulsar Hub sign-in).
-pub fn start_session(state: &AppState, user: &PublicUser, user_agent: Option<&str>) -> ApiResult<IssuedTokens> {
-    state.db.call(|c| issue_tokens(state, c, user, None, user_agent))
-}
-
 pub fn register(state: &AppState, email: &str, password: &str, name: Option<&str>, user_agent: Option<&str>) -> ApiResult<IssuedTokens> {
     if state.config.auth.signup_disabled {
         return Err(ApiError::new(403, "signup_disabled", "self-registration is disabled on this server; ask an administrator for an invitation"));

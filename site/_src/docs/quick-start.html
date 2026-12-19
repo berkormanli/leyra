@@ -1,97 +1,106 @@
-<!-- title: Quick start; group: Getting started; order: 2; description: Run Leyra locally with Bun and Postgres, load the demo workspace and make your first edits. -->
+<!-- title: Quick start; group: Getting started; order: 2; description: Run the Leyra desktop app and server from source with Cargo, create an account and make your first edits. -->
 <p>
-  This guide runs Leyra straight from the source with Bun. It's the quickest way to try the app or work on it. To run everything in
-  containers instead, see <a href="deployment.html">Deploy with Docker</a>.
+  This guide runs Leyra straight from the source with Cargo: the desktop app on its own, and the server for other people to connect to.
+  To run the server on Postgres, Meilisearch and MinIO in containers instead, see <a href="deployment.html">Deploy with Docker</a>.
 </p>
 
 <h2>Requirements</h2>
 <ul>
-  <li><a href="https://bun.sh">Bun</a> 1.3 or later</li>
-  <li>PostgreSQL, running locally or anywhere you can reach</li>
-  <li>Optional: Meilisearch for search, MinIO for file uploads, MailHog for magic-link emails</li>
+  <li><a href="https://rustup.rs">Rust</a>, the stable toolchain</li>
+  <li>On Linux, the X11, Wayland and fontconfig development packages GPUI needs, and WebKitGTK for video embeds</li>
+  <li>Optional: <a href="https://bun.sh">Bun</a>, only to run the server's HTTP test suite</li>
 </ul>
 <div class="callout tip">
   <p>
-    You don't need the optional services to start. Set <code>SEARCH_ENABLED=false</code> and search uses an in-memory index instead. Uploads
-    are the only feature that needs MinIO.
+    Nothing else has to run. By default the server keeps its data and search index in one SQLite file and uploads in a folder next to it.
+    Postgres, Meilisearch and MinIO are only used by a server built with <code>--features services</code>.
   </p>
 </div>
 
-<h2>Install and run</h2>
+<h2>Run the desktop app</h2>
 <ol class="steps">
   <li>
-    <p class="step-title">Clone the repository and install dependencies</p>
+    <p class="step-title">Clone the repository</p>
     <div class="code"><pre><code><span class="c-prompt">$ </span>git clone https://github.com/berkormanli/leyra.git
-<span class="c-prompt">$ </span>cd leyra
-<span class="c-prompt">$ </span>bun install</code></pre></div>
+<span class="c-prompt">$ </span>cd leyra</code></pre></div>
   </li>
   <li>
-    <p class="step-title">Create your environment file</p>
-    <div class="code"><pre><code><span class="c-prompt">$ </span>cp infra/.env.example .env</code></pre></div>
+    <p class="step-title">Build and start the app</p>
+    <div class="code"><pre><code><span class="c-prompt">$ </span>cargo run --release -p leyra-app</code></pre></div>
     <p>
-      Point <code>DRIZZLE_DATABASE_URL</code> at your Postgres database. The example file uses Docker service names such as
-      <code>postgres</code> and <code>minio</code>. <code>bun run dev</code> rewrites those to <code>localhost</code> for you, so the defaults
-      work if your services run locally. All the settings are listed in <a href="configuration.html">Configuration</a>.
+      The first build takes a few minutes. The app opens on a screen that asks where your workspace is. Choose <em>Use this computer</em>
+      and the app runs its own server in-process, on SQLite, with no network needed. Or enter the address of a Leyra server under
+      <em>On a server</em>. The app remembers your choice, and <em>Change</em> next to the server name brings the screen back.
     </p>
   </li>
   <li>
-    <p class="step-title">Start everything, with demo data</p>
-    <div class="code"><pre><code><span class="c-prompt">$ </span>bun run dev --seed</code></pre></div>
+    <p class="step-title">Create an account and a workspace</p>
     <p>
-      This applies the SQL migrations, loads the demo workspace, then starts the API and sync server in one Bun process on ports 3000 and
-      3001. If you've built the web app (<code>bun run build-web-hub</code>, with the pulsar-hub repository next to this one), the API
-      serves it on 3000 too.
-    </p>
-  </li>
-  <li>
-    <p class="step-title">Sign in</p>
-    <p>
-      Open <a href="http://localhost:3000">http://localhost:3000</a> and sign in as <code>demo@leyra.dev</code> with the password
-      <code>leyra-demo</code>. That account only exists when you seed a development database.
+      Register with an email and a password of at least 8 characters, then create your first workspace. On this computer, the account only
+      exists in the local server's database.
     </p>
   </li>
 </ol>
+<p>Two flags skip the first screen:</p>
+<div class="code"><pre><code><span class="c-prompt">$ </span>cargo run --release -p leyra-app -- --local
+<span class="c-prompt">$ </span>cargo run --release -p leyra-app -- --server https://leyra.example.com</code></pre></div>
+<p>
+  The app keeps its files in your app-data folder, under <code>Leyra</code> (<code>%APPDATA%\Leyra</code> on Windows). The local server's
+  database and uploads are in its <code>local</code> subfolder. <code>--data-dir &lt;dir&gt;</code> uses another folder.
+</p>
 
-<h2>What's in the demo workspace</h2>
-<ul>
-  <li>A <strong>Welcome</strong> page, a <strong>Roadmap</strong> and <strong>Release notes</strong>.</li>
-  <li>
-    A <strong>Tasks</strong> database with Status (select), Points (number), Due (date) and Shipped (checkbox). It has three views: a table
-    sorted by due date, a board grouped by status, and a gallery.
-  </li>
-</ul>
-<p>The seed is idempotent, so running <code>bun run db:seed</code> again won't create duplicates.</p>
+<h2>Run a server</h2>
+<div class="code"><pre><code><span class="c-prompt">$ </span>cargo run --release -p leyra-server</code></pre></div>
+<p>
+  The server listens on <a href="http://localhost:3000/health">http://localhost:3000</a>, with the REST API under <code>/api/v1</code> and
+  the sync WebSocket at <code>/sync</code>. It also accepts sync connections on port 3001. Its data goes to <code>leyra-data/</code>
+  in the current folder: <code>leyra.db</code> and <code>files/</code>. Point the app at <code>http://localhost:3000</code> and register
+  the first account.
+</p>
+<p>
+  Settings come from environment variables, listed in <a href="configuration.html">Configuration</a>. Before anyone else connects, set a
+  long random <code>JWT_SECRET</code>. Once the first account exists, set <code>DISABLE_SIGNUP=true</code> and invite everyone else.
+</p>
 
 <h2>Try collaboration</h2>
 <ol>
-  <li>Open the same page in two browser windows, or in one normal and one private window signed in as a second user.</li>
-  <li>Type in one window. The text appears in the other, along with a presence marker showing which block the other person is in.</li>
-  <li>In your browser's developer tools, set the network to <em>Offline</em> in one window and keep typing in both.</li>
-  <li>Go back online. Both sets of edits stay and the two windows end up identical.</li>
+  <li>Start a server, then open two copies of the app pointed at it. Give the second its own folder with <code>--data-dir</code> and sign in as a second user, invited to the workspace.</li>
+  <li>Open the same page in both and type in one. The text appears in the other, along with a presence marker showing which block the other person is in.</li>
+  <li>Stop the server and keep typing in both apps.</li>
+  <li>Start the server again. Both sets of edits stay and the two apps end up identical.</li>
 </ol>
 
 <h2>Useful commands</h2>
 <div class="table-wrap"><table>
   <thead><tr><th>Command</th><th>What it does</th></tr></thead>
   <tbody>
-    <tr><td><code>bun run dev</code></td><td>Migrate, then run the API, sync server and web app</td></tr>
-    <tr><td><code>bun run dev --seed</code></td><td>Same, and load the demo workspace first</td></tr>
-    <tr><td><code>bun run db:migrate</code></td><td>Apply pending SQL migrations</td></tr>
-    <tr><td><code>bun run db:seed</code></td><td>Load the demo workspace</td></tr>
-    <tr><td><code>bun run test</code></td><td>Unit tests for every package. Postgres suites are skipped unless <code>TEST_DATABASE_URL</code> is set</td></tr>
-    <tr><td><code>bun run lint</code></td><td>Type-check every package and run ESLint</td></tr>
+    <tr><td><code>cargo run --release -p leyra-app</code></td><td>The desktop app. Add <code>-- --local</code> or <code>-- --server &lt;url&gt;</code> to skip the first screen</td></tr>
+    <tr><td><code>cargo run --release -p leyra-server</code></td><td>A standalone server on SQLite, port 3000</td></tr>
+    <tr><td><code>cargo run --release -p leyra-server --features services</code></td><td>The same server, able to use Postgres, Meilisearch and S3 storage</td></tr>
+    <tr><td><code>cargo test --workspace</code></td><td>Unit and integration tests for all three crates</td></tr>
+    <tr><td><code>bun crates/leyra-server/parity/run.ts</code></td><td>The server's HTTP test suite. Run <code>bun install --cwd crates/leyra-server/parity</code> once first</td></tr>
   </tbody>
 </table></div>
 <p>The full list is in <a href="development.html">Development and testing</a>.</p>
 
 <h2>Troubleshooting</h2>
 <dl class="defs">
-  <dt>The API exits on start</dt>
-  <dd>It can't reach Postgres. Check <code>DRIZZLE_DATABASE_URL</code> and that the database exists. <code>GET /health</code> returns 503 while the database is down.</dd>
+  <dt>The server exits on start</dt>
+  <dd>
+    If <code>DRIZZLE_DATABASE_URL</code> or <code>POSTGRES_URL</code> is set, the server needs the <code>services</code> build and a reachable
+    Postgres. Unset both to use SQLite. <code>GET /health</code> returns 503 while the database is down.
+  </dd>
   <dt>Search returns nothing</dt>
-  <dd>Meilisearch isn't running. Start it, or set <code>SEARCH_ENABLED=false</code> to use the in-memory index.</dd>
+  <dd>A server on Postgres searches with Meilisearch. Set <code>MEILI_HOST</code> and check that Meilisearch is running. On SQLite, search needs nothing else.</dd>
   <dt>Uploads fail</dt>
-  <dd>MinIO isn't reachable, or <code>MINIO_PUBLIC_ENDPOINT</code> isn't an address your browser can reach. Signed URLs are made for that host.</dd>
+  <dd>
+    With S3 storage, <code>MINIO_PUBLIC_ENDPOINT</code> must be an address the app can reach, because signed URLs are made for that host.
+    With disk storage, upload URLs point back at the server, at the address the app used to reach it.
+  </dd>
   <dt>Magic links never arrive</dt>
-  <dd>With <code>MAGIC_LINK_DEV_EXPOSE=true</code>, the API returns the link in its response. Otherwise check MailHog at <a href="http://localhost:8025">localhost:8025</a>.</dd>
+  <dd>
+    Without <code>SMTP_HOST</code>, no mail is sent. With <code>MAGIC_LINK_DEV_EXPOSE=true</code>, the API returns the link in its response
+    and the app signs you in with it. Otherwise paste the emailed link, or its token, into the field on the sign-in screen. In the Docker
+    stack, read emails in MailHog at <a href="http://localhost:8025">localhost:8025</a>.
+  </dd>
 </dl>

@@ -1,7 +1,5 @@
 //! Authentication (port of apps/backend/src/modules/auth).
 
-pub mod hub;
-pub mod hubsso;
 pub mod middleware;
 pub mod rate_limit;
 pub mod service;

@@ -67,9 +67,11 @@
 
 <h2>Embeds and files</h2>
 <p>
-  An embed block holds a link or an uploaded file. YouTube, Vimeo and Loom links turn into an embedded player (YouTube through
-  <code>youtube-nocookie.com</code>). Images display inline, and any other link becomes a card showing its host. Uploads go directly
-  from your browser to storage, with a progress bar. See <a href="search-and-files.html#files">Files</a> for how that works and what limits apply.
+  An embed block holds a link or an uploaded file. YouTube, Vimeo and Loom links turn into a player that plays inline (YouTube through
+  <code>youtube-nocookie.com</code>). The web view behind it is only created when you press play, and closed when the block scrolls
+  away. On Linux under Wayland, videos open in your browser instead. Images display inline, and any other link becomes a card showing its
+  host. Uploads go from the app straight to storage, with a progress bar. See <a href="search-and-files.html#files">Files</a> for how that
+  works and what limits apply.
 </p>
 
 <h2>Inline databases</h2>

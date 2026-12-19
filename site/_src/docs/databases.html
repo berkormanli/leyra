@@ -64,8 +64,8 @@
 </dl>
 <p>
   Every new database starts with a table view. Editors can add more views and save their settings for everyone. Each person also has a
-  preferred view, which opens by default for them. Viewers can still change filters and sorts for themselves. Their changes are kept in
-  the browser and don't affect anyone else.
+  preferred view, which opens by default for them. Viewers can still change filters and sorts for themselves. Their changes stay in
+  their app and aren't saved for anyone else.
 </p>
 
 <h3>View settings</h3>
@@ -105,7 +105,7 @@
   }
 }</code></pre></div>
 <p>
-  Filtering, sorting and grouping all run through one function in <code>packages/shared</code>, used by both the server and the browser.
+  Filtering, sorting and grouping all run through one function in <code>crates/leyra-shared</code>, used by both the server and the app.
   Results are the same whether a view is computed on the server or locally while offline.
 </p>
 

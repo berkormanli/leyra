@@ -1,5 +1,5 @@
-//! Static SPA handler (port of web.ts): serves the built web app from LEYRA_WEB_DIR (pulsar-hub
-//! `products/leyra/dist`) from the API process. GET/HEAD requests outside /api/, /health and /sync
+//! Static SPA handler (port of web.ts): serves a built single-page web app from LEYRA_WEB_DIR
+//! from the API process. GET/HEAD requests outside /api/, /health and /sync
 //! get the file under the directory when it exists, otherwise index.html so client-side routes
 //! load (missing files under /assets/ are a 404 instead). Everything else gets the API's
 //! `route not found` 404, as when no web dir is set.

@@ -65,11 +65,12 @@
 <p>Signing in gives you two tokens:</p>
 <dl class="defs">
   <dt>Access token</dt>
-  <dd>A JWT valid for 15 minutes. The web app keeps it in memory only. It's also set as the httpOnly <code>leyra_access</code> cookie.</dd>
+  <dd>A JWT valid for 15 minutes. The desktop app keeps it in memory only. It's also set as the httpOnly <code>leyra_access</code> cookie.</dd>
   <dt>Refresh token</dt>
   <dd>
     An opaque token valid for 7 days, stored hashed on the server and set as the httpOnly <code>leyra_refresh</code> cookie. It's scoped to
-    <code>/api/v1/auth</code>, so it's only ever sent to the auth endpoints.
+    <code>/api/v1/auth</code>, so it's only ever sent to the auth endpoints. The desktop app keeps it in a session file for each server
+    instead, and sends it in the body of <code>/auth/refresh</code>.
   </dd>
 </dl>
 <p>

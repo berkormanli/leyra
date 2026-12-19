@@ -100,8 +100,8 @@ jobs:
           if-no-files-found: ignore
 
   docker:
-    # The server image (infra/Dockerfile, without the web app, which is built from pulsar-hub by
-    # image.yml): build it, start it, register an account and read it back over the API.
+    # The server image (infra/Dockerfile): build it, start it, register an account and read it
+    # back over the API.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -112,7 +112,6 @@ jobs:
         with:
           context: .
           file: infra/Dockerfile
-          target: server
           load: true
           tags: leyra-server:ci
           cache-from: type=gha,scope=leyra-server-ci

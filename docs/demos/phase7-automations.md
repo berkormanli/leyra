@@ -5,4 +5,4 @@
 3. Example: *When an entry is updated*, only when `Priority` changes, *if* `Priority equals High` → *Create a page* `Incident: {{title}}`, or *Email a member*.
 4. *Recent runs* shows successes and errors; toggles enable/disable. Automation writes never trigger other automations.
 
-Tests: `apps/backend/tests/automations.test.ts`.
+Tests: `crates/leyra-server/parity/automations.test.ts`, `crates/leyra-shared/src/automations.rs`, `crates/leyra-app/src/selftest.rs`.

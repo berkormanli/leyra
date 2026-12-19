@@ -1,4 +1,4 @@
-/** Serves site/ for local preview: `bun run site:serve` (PORT defaults to 4321). */
+/** Serves site/ for local preview: `bun site/_src/serve.ts` (PORT defaults to 4321). */
 import { join, normalize } from "node:path";
 
 const root = join(import.meta.dir, "..");

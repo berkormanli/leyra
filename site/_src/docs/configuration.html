@@ -1,16 +1,19 @@
-<!-- title: Configuration; group: Getting started; order: 3; description: Every environment variable Leyra reads, what it controls and the value it ships with. -->
+<!-- title: Configuration; group: Getting started; order: 3; description: Every environment variable the Leyra server reads, what it controls and its default. -->
 <p>
-  Leyra is configured entirely through environment variables. Copy <code>infra/.env.example</code> to <code>.env</code> at the repository
-  root for <code>bun run dev</code>, or to <code>infra/.env</code> for Docker Compose. The example file uses Compose service names as
-  hostnames. <code>bun run dev</code> rewrites <code>postgres</code>, <code>meilisearch</code> and <code>minio</code> to <code>localhost</code>.
+  The server is configured entirely through environment variables, all read in <code>crates/leyra-server/src/config.rs</code>. For Docker
+  Compose, copy <code>infra/.env.example</code> to <code>infra/.env</code>. The example file uses Compose service names such as
+  <code>postgres</code> and <code>minio</code> as hostnames; use <code>localhost</code> instead to run <code>leyra-server</code> on the host
+  against the same services. The defaults below are the server's own. Where the example file sets something else, the table says so.
 </p>
 
-<h2>Database</h2>
+<h2>Data and database</h2>
 <div class="table-wrap"><table>
   <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
   <tbody>
-    <tr><td><code>DRIZZLE_DATABASE_URL</code></td><td class="wrap"><code>postgres://postgres:postgres@postgres:5432/leyra</code></td><td>Connection string for the API, sync server, migrations and seeds</td></tr>
-    <tr><td><code>POSTGRES_URL</code></td><td class="wrap"><code>postgres://postgres:postgres@postgres:5432/leyra</code></td><td>Same database, for tools that read this name</td></tr>
+    <tr><td><code>LEYRA_DATA_DIR</code></td><td><code>leyra-data</code></td><td>Folder for the SQLite database and uploaded files, relative to the working directory. The Docker image sets <code>/data</code>.</td></tr>
+    <tr><td><code>LEYRA_DB</code></td><td class="wrap"><code>&lt;data dir&gt;/leyra.db</code></td><td>The SQLite database file. <code>:memory:</code> keeps it in memory, for tests.</td></tr>
+    <tr><td><code>DRIZZLE_DATABASE_URL</code></td><td>None</td><td>A Postgres connection string. When it's set, the server uses Postgres instead of SQLite and applies the migrations in <code>crates/leyra-server/migrations</code> at startup. Needs a server built with <code>--features services</code>.</td></tr>
+    <tr><td><code>POSTGRES_URL</code></td><td>None</td><td>Used when <code>DRIZZLE_DATABASE_URL</code> isn't set</td></tr>
   </tbody>
 </table></div>
 
@@ -23,18 +26,19 @@
     <tr><td><code>REFRESH_TOKEN_TTL</code></td><td><code>604800</code></td><td>Refresh-token lifetime in seconds (7 days)</td></tr>
     <tr><td><code>SECURE_COOKIES</code></td><td><code>false</code></td><td>Mark auth cookies <code>Secure</code>. Set to <code>true</code> behind HTTPS.</td></tr>
     <tr><td><code>MAGIC_LINK_DEV_EXPOSE</code></td><td><code>true</code></td><td>Return the magic-link URL in the API response. Development only.</td></tr>
-    <tr><td><code>APP_URL</code></td><td><code>http://localhost:3000</code></td><td>Public web-app address, used to build links in emails</td></tr>
-    <tr><td><code>CORS_ORIGINS</code></td><td><code>http://localhost:3000</code></td><td>Origins allowed to make credentialed requests to the API</td></tr>
+    <tr><td><code>DISABLE_SIGNUP</code></td><td><code>false</code></td><td>Set to <code>true</code> once the first account exists. It blocks registration and magic links for unknown addresses, so new people need an invitation.</td></tr>
+    <tr><td><code>APP_URL</code></td><td class="wrap"><code>http://localhost:5173</code></td><td>Base of the links in magic-link emails, <code>&lt;APP_URL&gt;/login/magic?token=…</code>. The example file sets <code>http://localhost:3000</code>.</td></tr>
+    <tr><td><code>CORS_ORIGINS</code></td><td class="wrap"><code>http://localhost:5173,http://127.0.0.1:5173</code></td><td>Comma-separated origins allowed to make credentialed requests from a browser. The desktop app doesn't need an entry. The example file sets <code>http://localhost:3000</code>.</td></tr>
   </tbody>
 </table></div>
 
 <h2>Search</h2>
+<p>Without these, the server searches with SQLite FTS5, inside its own database. On Postgres, search needs Meilisearch.</p>
 <div class="table-wrap"><table>
   <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
   <tbody>
-    <tr><td><code>MEILI_HOST</code></td><td><code>http://meilisearch:7700</code></td><td>Meilisearch address</td></tr>
+    <tr><td><code>MEILI_HOST</code></td><td>None</td><td>Meilisearch address. When it's set, search uses Meilisearch. Needs the <code>services</code> build. The example file sets <code>http://meilisearch:7700</code>.</td></tr>
     <tr><td><code>MEILI_MASTER_KEY</code></td><td><code>devkey</code></td><td>Meilisearch master key</td></tr>
-    <tr><td><code>SEARCH_ENABLED</code></td><td><code>true</code></td><td>Set to <code>false</code> to use an in-memory index instead of Meilisearch</td></tr>
   </tbody>
 </table></div>
 
@@ -42,9 +46,10 @@
 <div class="table-wrap"><table>
   <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
   <tbody>
-    <tr><td><code>STORAGE_DRIVER</code></td><td><code>s3</code></td><td><code>s3</code> for MinIO or any S3-compatible store, or <code>memory</code> to keep files in memory (tests only)</td></tr>
-    <tr><td><code>MINIO_ENDPOINT</code></td><td><code>http://minio:9000</code></td><td>Address the API uses to reach the bucket</td></tr>
-    <tr><td><code>MINIO_PUBLIC_ENDPOINT</code></td><td><code>http://localhost:9000</code></td><td>Address browsers use. Signed URLs are made for this host, so it must be reachable from users' machines.</td></tr>
+    <tr><td><code>STORAGE_DRIVER</code></td><td class="wrap"><code>disk</code>, or <code>s3</code> in a <code>services</code> build</td><td><code>disk</code> keeps files in a folder, <code>s3</code> uses MinIO or any S3-compatible store, and <code>memory</code> keeps them in memory (tests only)</td></tr>
+    <tr><td><code>LEYRA_FILES_DIR</code></td><td class="wrap"><code>&lt;data dir&gt;/files</code></td><td>Where the <code>disk</code> driver stores files</td></tr>
+    <tr><td><code>MINIO_ENDPOINT</code></td><td class="wrap"><code>http://localhost:9000</code></td><td>Address the server uses to reach the bucket</td></tr>
+    <tr><td><code>MINIO_PUBLIC_ENDPOINT</code></td><td>Same as <code>MINIO_ENDPOINT</code></td><td>Address clients use. Signed URLs are made for this host, so it must be reachable from users' machines.</td></tr>
     <tr><td><code>MINIO_ACCESS_KEY</code> / <code>MINIO_SECRET_KEY</code></td><td><code>minio</code> / <code>minio123</code></td><td>Storage credentials</td></tr>
     <tr><td><code>MINIO_BUCKET</code></td><td><code>files</code></td><td>Bucket name. Compose creates it on first start.</td></tr>
     <tr><td><code>MINIO_EXPIRES</code></td><td><code>600</code></td><td>Lifetime of signed upload and download URLs, in seconds</td></tr>
@@ -56,32 +61,30 @@
 <div class="table-wrap"><table>
   <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
   <tbody>
-    <tr><td><code>SMTP_HOST</code></td><td><code>mailhog</code></td><td>SMTP server for magic links and automation emails</td></tr>
+    <tr><td><code>SMTP_HOST</code></td><td>None</td><td>SMTP server for magic links and automation emails. Without it, no mail is sent. The example file sets <code>mailhog</code>.</td></tr>
     <tr><td><code>SMTP_PORT</code></td><td><code>1025</code></td><td>SMTP port</td></tr>
+    <tr><td><code>SMTP_SECURE</code></td><td><code>false</code></td><td>Use implicit TLS, usually on port 465. Without it, a connection with credentials is upgraded with STARTTLS when the server offers it.</td></tr>
+    <tr><td><code>SMTP_USER</code> / <code>SMTP_PASS</code></td><td>None</td><td>Credentials. Setting <code>SMTP_USER</code> turns on AUTH PLAIN.</td></tr>
     <tr><td><code>MAIL_FROM</code></td><td><code>Leyra &lt;no-reply@leyra.local&gt;</code></td><td>Sender address</td></tr>
   </tbody>
 </table></div>
 
-<h2>Ports and public URLs</h2>
+<h2>Ports and serving</h2>
 <div class="table-wrap"><table>
   <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
   <tbody>
-    <tr><td><code>API_PORT</code></td><td><code>3000</code></td><td>REST API port</td></tr>
-    <tr><td><code>SYNC_PORT</code></td><td><code>3001</code></td><td>WebSocket sync port</td></tr>
-    <tr><td><code>LEYRA_WEB_DIR</code></td><td>None</td><td>Folder with the built web app (<code>bun run build-web-hub</code>) that the API serves. The Docker image sets <code>/app/web</code>.</td></tr>
-    <tr><td><code>SYNC_ON_API</code></td><td>None</td><td>Set to <code>1</code> to also serve the sync socket at <code>/sync</code> on the API port, where the web app connects</td></tr>
+    <tr><td><code>HOST</code></td><td><code>0.0.0.0</code></td><td>Address the server listens on</td></tr>
+    <tr><td><code>API_PORT</code></td><td><code>3000</code></td><td>REST API port. The sync WebSocket is served on it too, at <code>/sync</code>.</td></tr>
+    <tr><td><code>SYNC_PORT</code></td><td><code>3001</code></td><td>A second listener with only <code>/sync</code> and <code>/health</code>, sharing the same rooms. <code>0</code> turns it off, as the Docker image does.</td></tr>
+    <tr><td><code>LEYRA_WEB_DIR</code></td><td>None</td><td>A folder holding a static single-page web app for the server to serve. GET and HEAD requests outside <code>/api/</code>, <code>/health</code> and <code>/sync</code> get the file, or <code>index.html</code>. No web app ships with Leyra.</td></tr>
   </tbody>
 </table></div>
 <div class="callout warn">
   <p>
-    The API reads <code>API_PORT</code> and never <code>PORT</code>. The web app calls the API and <code>/sync</code> on its own
-    origin, so it needs no address settings of its own.
+    The server reads <code>API_PORT</code> and never <code>PORT</code>. The desktop app connects to <code>/sync</code> on the server address
+    you give it, so one port and one hostname carry everything.
   </p>
 </div>
-<p>
-  If <code>PUBLIC_API_BASE</code> and <code>PUBLIC_SYNC_URL</code> are not set, the web app uses the host it was loaded from on ports
-  3000 and 3001.
-</p>
 
 <h2>Advanced settings</h2>
 <p>These aren't in the example file. The defaults suit most installs.</p>
@@ -100,12 +103,27 @@
     <tr><td><code>SYNC_VERSION_INTERVAL_MS</code></td><td><code>600000</code></td><td>Minimum time between automatic page versions</td></tr>
     <tr><td><code>SYNC_ROOM_IDLE_MS</code></td><td><code>60000</code></td><td>How long an empty room stays in memory</td></tr>
     <tr><td><code>LOG_REQUESTS</code></td><td><code>true</code></td><td>Log one line per HTTP request. Off by default when <code>NODE_ENV=test</code>.</td></tr>
+    <tr><td><code>LOG_LEVEL</code></td><td>None</td><td>Set to <code>debug</code> for debug log lines</td></tr>
   </tbody>
 </table></div>
 <p>
   When <code>NODE_ENV=production</code>, <code>SECURE_COOKIES</code> defaults to <code>true</code> and <code>MAGIC_LINK_DEV_EXPOSE</code> to
-  <code>false</code>. Setting either explicitly overrides that.
+  <code>false</code>. Setting either explicitly overrides that. The Docker image sets <code>NODE_ENV=production</code>.
 </p>
+
+<h2>The desktop app</h2>
+<p>
+  When you choose <em>This computer</em>, the app runs the same server in-process and reads the same variables, with a few fixed: it
+  listens on <code>127.0.0.1</code> on a free port, keeps its SQLite database and files in the app's <code>local</code> folder, never uses
+  Postgres, Meilisearch or S3, and signs tokens with a secret generated for that install. Two variables affect the app itself:
+</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Variable</th><th>Purpose</th></tr></thead>
+  <tbody>
+    <tr><td><code>LEYRA_WAYLAND</code></td><td>On Linux the app runs on X11, through XWayland under Wayland. <code>1</code> keeps it on Wayland, where video embeds open in the browser instead of playing inline.</td></tr>
+    <tr><td><code>LEYRA_LOG</code></td><td>A log level such as <code>info</code> or <code>debug</code>. The app then logs to stderr.</td></tr>
+  </tbody>
+</table></div>
 
 <h2>Docker host ports</h2>
 <p>
@@ -124,9 +142,10 @@
 
 <h2>A production checklist</h2>
 <ul>
-  <li>Set <code>JWT_SECRET</code> to a long random value, and change the Postgres, Meilisearch and MinIO credentials.</li>
-  <li>Set <code>SECURE_COOKIES=true</code> and serve everything over HTTPS (and the sync server over <code>wss://</code>).</li>
+  <li>Set <code>JWT_SECRET</code> to a long random value, and change the Postgres, Meilisearch and MinIO credentials if you use them.</li>
+  <li>Set <code>SECURE_COOKIES=true</code> and serve the server over HTTPS, and sync over <code>wss://</code>.</li>
   <li>Set <code>MAGIC_LINK_DEV_EXPOSE=false</code> so sign-in links only go out by email.</li>
-  <li>Set <code>APP_URL</code>, <code>CORS_ORIGINS</code>, <code>PUBLIC_API_BASE</code>, <code>PUBLIC_SYNC_URL</code> and <code>MINIO_PUBLIC_ENDPOINT</code> to your real hostnames.</li>
+  <li>Set <code>DISABLE_SIGNUP=true</code> once the first account exists.</li>
+  <li>Set <code>APP_URL</code> and, with S3 storage, <code>MINIO_PUBLIC_ENDPOINT</code> to your real hostnames.</li>
   <li>Point <code>SMTP_HOST</code> at a real mail server.</li>
 </ul>

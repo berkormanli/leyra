@@ -19,13 +19,11 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/login", post(login))
-        .route("/api/v1/auth/hub", post(hub))
         .route("/api/v1/auth/magic", post(magic))
         .route("/api/v1/auth/magic/verify", post(magic_verify))
         .route("/api/v1/auth/refresh", post(refresh))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/me", axum::routing::get(me).patch(update_me))
-        .merge(crate::auth::hub::test_router())
 }
 
 fn cookie(state: &AppState, path: &str, max_age: i64) -> CookieOptions {
@@ -91,14 +89,6 @@ async fn login(State(state): State<AppState>, headers: HeaderMap, body: Body) ->
     let tokens = tokio::task::spawn_blocking(move || service::login(&st, &email, &pw, ua.as_deref())).await.map_err(ApiError::internal)??;
     audit::record(&state, AuditEntry::new("auth.login", "user").actor(&tokens.user.id).resource(&tokens.user.id).ip(client_ip(&headers)));
     Ok(with_session(&state, &tokens, 200))
-}
-
-/// Pulsar Hub sign-in (404 unless LEYRA_HUB_SSO_SECRET is set). See auth/hub.rs.
-async fn hub(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
-    if !crate::auth::hub::enabled(&state) {
-        return Err(ApiError::new(404, "not_found", "route not found"));
-    }
-    crate::auth::hub::sign_in(&state, &headers).await
 }
 
 async fn magic(State(state): State<AppState>, headers: HeaderMap, body: Body) -> ApiResult<Response> {

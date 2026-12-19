@@ -1,6 +1,7 @@
 # API reference
 
-REST JSON under `/api/v1` on the API service (default `:3000`); WebSocket sync on the sync service (default `:3001`).
+REST JSON under `/api/v1` on the server (`leyra-server`, default `:3000`); WebSocket sync at `/sync` on the same port, and on
+`SYNC_PORT` (default `:3001`, off when `0`, as in the Docker image).
 Errors are `{ "error": "<code>", "message": "...", "details"?: [...] }` with conventional status codes
 (400 validation, 401 unauthenticated, 403 insufficient role, 404 missing *or not visible*, 409 conflict, 413 too large, 429 rate limited).
 
@@ -128,7 +129,7 @@ Limits per run: 1 s, 4 MiB memory, 20 actions, 50 log lines; modules ≤ 1 MiB.
 
 ## Sync WebSocket
 
-`ws://<sync>/sync?docId=<page:ID | db:ID | workspace:ID>&token=<access token>` (or the access cookie).
+`ws://<server>/sync?docId=<page:ID | db:ID | workspace:ID>&token=<access token>` (or the access cookie).
 All frames are JSON envelopes `{type, ...}`; Yjs updates are base64 in `payload`.
 
 | Direction | Message | Meaning |

@@ -70,12 +70,6 @@ pub struct SyncConfig {
 }
 
 #[derive(Debug, Clone)]
-pub struct HubConfig {
-    pub sso_secret: String,
-    pub workspace_slug: String,
-}
-
-#[derive(Debug, Clone)]
 pub struct Config {
     pub is_production: bool,
     pub is_test: bool,
@@ -94,7 +88,6 @@ pub struct Config {
     pub search: SearchConfig,
     pub sync: SyncConfig,
     pub log_requests: bool,
-    pub hub: HubConfig,
     pub web_dir: String,
     pub sync_on_api: bool,
 }
@@ -186,7 +179,6 @@ impl Config {
                 room_idle_ms: num("SYNC_ROOM_IDLE_MS", 60_000),
             },
             log_requests: boolean("LOG_REQUESTS", !is_test),
-            hub: HubConfig { sso_secret: string("LEYRA_HUB_SSO_SECRET", ""), workspace_slug: string("LEYRA_HUB_WORKSPACE_SLUG", "") },
             web_dir: string("LEYRA_WEB_DIR", ""),
             sync_on_api: boolean("SYNC_ON_API", false),
             data_dir,

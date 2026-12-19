@@ -1,41 +1,44 @@
 # Requirements Traceability Matrix
 
-Requirement → Spec section → Implementation → Tests. Backend integration tests run with `bun run test:db`;
-e2e specs (`apps/e2e`) with `bun run test:e2e` against a running stack. Web-app paths (`src/...` outside
-`apps/backend`) and their unit tests are in the pulsar-hub repository, `products/leyra`.
+Requirement → Spec section → Implementation → Tests. Paths are under `crates/`: `server/…` = `crates/leyra-server/src/…`,
+`app/…` = `crates/leyra-app/src/…`, `shared/…` = `crates/leyra-shared/src/…`, `parity/…` = `crates/leyra-server/parity/…`.
+Unit tests sit in the named Rust files (`cargo test --workspace`); the server's HTTP suite (`parity/*.test.ts`, the Bun
+version's backend tests run against the Rust server) runs with `bun crates/leyra-server/parity/run.ts`; the app self-test
+(`app/selftest.rs`) drives the real screens against the embedded server on CI (macOS, Linux, Windows).
 
 | Requirement | Spec | Implementation | Tests |
 | --- | --- | --- | --- |
-| Auth: password login, registration, JWT access tokens | §3 Authentication | `apps/backend/src/modules/auth/{service,tokens,middleware}.ts`, `apps/backend/src/routes/auth.ts` | `apps/backend/tests/auth.test.ts` |
-| Auth: rotating refresh tokens (httpOnly cookie, reuse detection), logout | §3, Phase 4 | `modules/auth/service.ts#refresh`, `packages/db/src/schema/auth.ts` | `apps/backend/tests/auth.test.ts` |
-| Auth: magic links (MailHog via SMTP) | §3 | `modules/auth/service.ts#requestMagicLink`, `modules/mail/{smtp,mailer}.ts` | `apps/backend/tests/auth.test.ts` |
-| Auth: CSRF guard for cookie auth, rate limiting | Phase 4 | `modules/auth/middleware.ts`, `modules/auth/rate-limit.ts` | `apps/backend/tests/auth.test.ts` |
-| Frontend session handling (in-memory token, cookie refresh, offline session) | §2 | `pulsar-hub/products/leyra/src/lib/stores/session.ts`, `src/lib/api/client.ts` | `pulsar-hub/products/leyra/tests/api-client.test.ts`, `apps/e2e/tests/app.e2e.ts` |
-| Workspace provisioning (owner membership + default page) | §3 | `modules/workspaces/workspaces.ts`, `routes/workspaces.ts` | `apps/backend/tests/workspaces.test.ts` |
-| Membership management & RBAC (owner/admin/editor/commenter/viewer) | §3 Permissions | `modules/workspaces/memberships.ts`, `modules/permissions/service.ts`, `packages/shared/src/roles.ts` | `apps/backend/tests/workspaces.test.ts`, `pages.test.ts`, `databases.test.ts` |
-| Row-level page/database checks + page sharing (grants inherit to subpages) | §3 Permissions | `modules/permissions/service.ts`, `routes/pages.ts` | `apps/backend/tests/pages.test.ts` |
-| Audit trail | Phase 4 | `modules/audit/service.ts`, `packages/db/src/schema/audit.ts` | `apps/backend/tests/workspaces.test.ts` |
-| Page CRUD, hierarchy, trash/restore, optimistic versions | §3 / §2 | `modules/workspaces/pages.ts`, `routes/pages.ts`, `pulsar-hub/products/leyra/src/pages/PageRoute.tsx` | `apps/backend/tests/pages.test.ts`, `apps/e2e/tests/app.e2e.ts` |
-| Blocks API (REST view of the CRDT), Markdown import/export | §3, §6 | `modules/docs/store.ts`, `packages/shared/src/{ydoc,markdown}.ts` | `apps/backend/tests/pages.test.ts`, `packages/shared/tests/shared.test.ts` |
-| Page history (versions, restore) | §4 versions | `modules/docs/store.ts#maybeRecordVersion/createVersion/restoreVersion` | `apps/backend/tests/pages.test.ts` |
-| Block model + props validation | §6 | `packages/shared/src/blocks.ts`, `pulsar-hub/products/leyra/src/lib/editor/schema.ts` | `packages/shared/tests/shared.test.ts` |
-| Editor ops (insert, split, merge, move, toggle mark) | §6 | `pulsar-hub/products/leyra/src/lib/editor/ops.ts` | `pulsar-hub/products/leyra/tests/editor-ops.test.ts` |
-| Editor UI: slash commands, keymap, toolbar, shortcuts, drag & drop, undo/redo | §2, §6 | `src/editor/{Editor,BlockText,SlashMenu,FloatingToolbar}.tsx`, `commands.ts`, `keymap.ts`, `toolbar.ts`, `parser.ts` | `pulsar-hub/products/leyra/tests/editor-inline.test.ts`, `apps/e2e/tests/app.e2e.ts` |
-| Inline marks rendering (safe HTML, 1:1 caret mapping) | §6 | `src/lib/editor/inline.ts` | `pulsar-hub/products/leyra/tests/editor-inline.test.ts` |
-| Clipboard normalisation (HTML → blocks) | §6 | `src/lib/editor/clipboard.ts` | `pulsar-hub/products/leyra/tests/editor-clipboard.test.ts` |
-| Renderer registry | §6 | `src/lib/editor/renderers.ts`, `src/lib/editor/blocks/*` | `pulsar-hub/products/leyra/tests/renderers.test.ts` |
-| Sync server: auth, delta persistence, snapshots (N updates / T ms / idle), recovery, compaction | §5 | `apps/backend/src/sync/ws.ts`, `modules/docs/store.ts`, `modules/jobs/scheduler.ts` | `apps/backend/tests/sync.test.ts` |
-| Sync client transport (envelope, reconnect/backoff) + Yjs binding + undo | §5, §2 | `src/lib/editor/{y-transport,collab,y-bindings}.ts` | `pulsar-hub/products/leyra/tests/sync-client.test.ts`, `apps/e2e/tests/app.e2e.ts` |
-| Awareness: presence, block cursors, view selection with actor/time | §5, §2 | `sync/ws.ts#handleAwareness`, `src/components/Presence.tsx`, `src/database/DatabaseSurface.tsx` | `apps/backend/tests/sync.test.ts` |
-| Cross-process change propagation (API → sync) | §3 Event system | `modules/events/index.ts` (EventBus + Postgres NOTIFY), `sync/ws.ts#handleNotice` | `apps/backend/tests/sync.test.ts` |
-| Offline-first (IndexedDB docs, cached API responses, offline session) | §2 | `src/lib/offline/db.ts`, `src/lib/editor/collab.ts`, `src/lib/stores/session.ts` | `pulsar-hub/products/leyra/tests/sync-client.test.ts`, `apps/backend/tests/sync.test.ts` (offline merge) |
-| Database engine: typed properties, validation, entries CRUD, relations | §3 Database engine | `modules/workspaces/databases.ts`, `packages/shared/src/database.ts` | `apps/backend/tests/databases.test.ts`, `packages/shared/tests/shared.test.ts` |
-| Database views (table/board/gallery), filters/sorts/grouping, persisted configs, preferred view | §2, Phase 3/6 | `src/lib/database/**`, `routes/databases.ts` | `pulsar-hub/products/leyra/tests/database-views.test.ts`, `apps/backend/tests/databases.test.ts`, `apps/e2e/tests/app.e2e.ts` |
-| Search indexing (debounced 2 s) + permission-filtered queries | §7 | `modules/search/{client,indexer,service}.ts`, `src/components/SearchModal.tsx` | `apps/backend/tests/search.test.ts`, `apps/e2e/tests/app.e2e.ts` |
-| File storage: signed upload/download, metadata, cleanup | §8 | `modules/files/{storage,service}.ts`, `routes/files.ts` | `apps/backend/tests/files.test.ts` |
-| Templates (built-in + workspace) | Phase 6 | `packages/shared/src/templates.ts`, `modules/templates/service.ts`, `src/components/TemplatePicker.tsx` | `apps/backend/tests/pages.test.ts` |
-| Automations (triggers → conditions → actions, run log) | Phase 7 | `modules/automations/service.ts`, `routes/automations.ts`, `packages/shared/src/automations.ts`, `src/database/AutomationsPanel.tsx` | `apps/backend/tests/automations.test.ts` |
-| Schema, migrations, seeds | §4 | `packages/db/src/schema/*`, `packages/db/migrations/*.sql`, `packages/db/src/migrate.ts`, `packages/db/seeds/seed.ts` | `packages/db/tests/schema.test.ts` |
-| Health checks, structured logs, CORS | §9 | `routes/health.ts`, `logger.ts`, `app.ts` | `apps/backend/tests/app.test.ts`, `scripts/smoke.ts` |
-| Infrastructure (compose, Dockerfiles, env template, smoke) | §9 | `infra/*`, `scripts/{dev,smoke,test-db}.ts` | `bun run stack:smoke` |
-| Plugin API + safe sandbox (WebAssembly, ABI-only imports, Worker time budget, memory cap, permission-gated actions) | Phase 8 | `packages/shared/src/plugins.ts`, `apps/backend/src/modules/plugins/{sandbox,sandbox-worker,service}.ts`, `routes/plugins.ts`, `pulsar-hub/products/leyra/src/components/PluginsPanel.tsx` | `apps/backend/tests/plugins.test.ts`, `apps/e2e/tests/app.e2e.ts` |
+| Auth: password login, registration, JWT access tokens | §3 Authentication | `server/auth/{service,tokens,middleware}.rs`, `server/routes/auth.rs` | `parity/auth.test.ts`, `server/auth/tokens.rs` |
+| Auth: rotating refresh tokens (httpOnly cookie or body, reuse detection), logout | §3, Phase 4 | `server/auth/service.rs#refresh`, `refresh_tokens` in `server/db.rs` | `parity/auth.test.ts` |
+| Auth: magic links (MailHog via SMTP) | §3 | `server/auth/service.rs#request_magic_link`, `server/mail.rs` | `parity/auth.test.ts`, `server/mail.rs` |
+| Auth: CSRF guard for cookie auth, rate limiting | Phase 4 | `server/auth/middleware.rs`, `server/auth/rate_limit.rs` | `parity/auth.test.ts` |
+| Desktop: this computer (embedded server, SQLite) or a remote server | §1, §2 | `app/connection.rs`, `app/screens/connect.rs`, `server/lib.rs#start` | `app/api/contract.rs`, `app/selftest.rs` |
+| App session handling (in-memory access token, refresh token in the session file, offline session) | §2 | `app/app.rs`, `app/api/client.rs`, `app/store.rs` | `app/api/contract.rs`, `app/selftest.rs` |
+| Workspace provisioning (owner membership + default page) | §3 | `server/workspaces/workspaces.rs`, `server/routes/workspaces.rs` | `parity/workspaces.test.ts` |
+| Membership management & RBAC (owner/admin/editor/commenter/viewer) | §3 Permissions | `server/workspaces/memberships.rs`, `server/permissions.rs`, `shared/roles.rs` | `parity/workspaces.test.ts`, `pages.test.ts`, `databases.test.ts`, `shared/roles.rs` |
+| Row-level page/database checks + page sharing (grants inherit to subpages) | §3 Permissions | `server/permissions.rs`, `server/routes/pages.rs` | `parity/pages.test.ts` |
+| Audit trail | Phase 4 | `server/audit.rs`, `audit_logs` in `server/db.rs`, `app/screens/settings.rs` | `parity/workspaces.test.ts`, `app/screens/settings.rs` |
+| Page CRUD, hierarchy, trash/restore, optimistic versions | §3 / §2 | `server/workspaces/pages.rs`, `server/routes/pages.rs`, `app/screens/{page,workspace,trash}.rs` | `parity/pages.test.ts`, `server/workspaces/pages.rs`, `app/screens/workspace.rs`, `app/selftest.rs` |
+| Blocks API (REST view of the CRDT), Markdown import/export | §3, §6 | `server/docs/store.rs`, `shared/{ydoc,markdown}.rs` | `parity/pages.test.ts`, `shared/ydoc.rs`, `shared/markdown.rs` |
+| Page history (versions, restore) | §4 versions | `server/docs/store.rs#maybe_record_version/create_version/restore_version` | `parity/pages.test.ts` |
+| Block model + props validation | §6 | `shared/blocks.rs` | `shared/blocks.rs` |
+| Editor ops (insert, split, merge, move, toggle mark) | §6 | `app/editor/ops.rs` | `app/editor/ops.rs` |
+| Editor UI: slash commands, keymap, toolbar, shortcuts, drag & drop, undo/redo | §2, §6 | `app/editor/mod.rs`, `app/editor/commands.rs`, `app/editor/ops.rs#detect_shortcut` | `app/editor/commands.rs`, `app/selftest.rs` |
+| Inline marks rendering (markers hidden, 1:1 caret mapping) | §6 | `app/editor/inline.rs` | `app/editor/inline.rs`, `app/editor/html.rs` |
+| Clipboard normalisation (HTML → blocks, HTML on copy) | §6 | `app/editor/{clipboard,html}.rs`, `app/os_clipboard.rs` | `app/editor/clipboard.rs`, `app/editor/html.rs`, `app/os_clipboard.rs`, `app/selftest.rs` |
+| Non-text block rendering (divider, embed, video player, database view) | §6 | `app/editor/{mod,embed,player,database_view}.rs` | `app/editor/embed.rs`, `app/editor/player.rs`, `app/selftest.rs` |
+| Sync server: auth, delta persistence, snapshots (N updates / T ms / idle), recovery, compaction | §5 | `server/sync/mod.rs`, `server/docs/store.rs`, `server/jobs.rs` | `parity/sync.test.ts`, `server/docs/store.rs` |
+| Sync client transport (envelope, reconnect/backoff) + Yjs binding + undo | §5, §2 | `app/sync/{mod,transport,collab}.rs` | `app/sync/collab.rs`, `app/sync/transport.rs`, `app/selftest.rs` |
+| Awareness: presence, block cursors, view selection with actor/time | §5, §2 | `server/sync/mod.rs#handle_awareness`, `app/screens/presence.rs`, `app/database/mod.rs` | `parity/sync.test.ts`, `app/screens/presence.rs`, `app/selftest.rs` |
+| Change propagation (API → sync rooms) | §3 Event system | `server/events.rs` (EventBus + room notices), `server/state.rs#notify_room`, `server/sync/mod.rs#handle_notice` | `parity/sync.test.ts`, `app/selftest.rs` |
+| Offline-first (offline document copies, cached API responses, offline session) | §2 | `app/store.rs`, `app/sync/collab.rs`, `app/app.rs` | `app/sync/collab.rs`, `app/selftest.rs`, `parity/sync.test.ts` (offline merge) |
+| Database engine: typed properties, validation, entries CRUD, relations | §3 Database engine | `server/workspaces/databases.rs`, `shared/database.rs` | `parity/databases.test.ts`, `shared/database.rs` |
+| Database views (table/board/gallery), filters/sorts/grouping, persisted configs, preferred view | §2, Phase 3/6 | `app/database/**`, `server/routes/databases.rs` | `app/database/model.rs`, `parity/databases.test.ts`, `app/selftest.rs` |
+| Search indexing (debounced 2 s) + permission-filtered queries (FTS5 or Meilisearch) | §7 | `server/search/{mod,indexer,service,meili}.rs`, `app/screens/search.rs` | `parity/search.test.ts`, `server/search/service.rs`, `app/screens/search.rs`, `app/selftest.rs` |
+| File storage: signed upload/download (disk or S3), metadata, cleanup | §8 | `server/files/{storage,service}.rs`, `server/routes/files.rs`, `server/jobs.rs` | `parity/files.test.ts`, `server/files/storage.rs`, `server/files/service.rs` |
+| Templates (built-in + workspace) | Phase 6 | `shared/templates.rs`, `server/templates.rs`, `app/screens/templates.rs` | `parity/pages.test.ts`, `shared/templates.rs`, `app/selftest.rs` |
+| Automations (triggers → conditions → actions, run log) | Phase 7 | `server/automations.rs`, `server/routes/automations.rs`, `shared/automations.rs`, `app/database/automations.rs` | `parity/automations.test.ts`, `shared/automations.rs`, `app/selftest.rs` |
+| Schema, migrations (SQLite schema, Postgres migrations) | §4 | `server/db.rs`, `server/db/{conn,pg}.rs`, `crates/leyra-server/migrations/*.sql` | `server/db.rs`, `server/db/conn.rs`, `server/db/pg.rs` (Postgres) |
+| Health checks, structured logs, CORS | §9 | `server/routes/health.rs`, `server/logger.rs`, `server/lib.rs` | `parity/app.test.ts` |
+| Infrastructure (compose, Dockerfile, env template, CI) | §9 | `infra/*`, `.github/workflows/rust.yml` | CI jobs `services` and `docker` (`.github/workflows/rust.yml`) |
+| Plugin API + safe sandbox (WebAssembly on wasmtime, ABI-only imports, per-run thread and time budget, memory cap, permission-gated actions) | Phase 8 | `shared/plugins.rs`, `server/plugins/{sandbox,service}.rs`, `server/routes/plugins.rs`, `app/screens/plugins.rs` | `parity/plugins.test.ts`, `server/plugins/sandbox.rs`, `shared/plugins.rs` |
