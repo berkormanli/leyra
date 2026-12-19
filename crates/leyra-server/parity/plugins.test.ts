@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from "bun:test";
-import { buildExamplePlugin, inspectPluginModule, toBase64 } from "@leyra/shared";
+import { buildExamplePlugin, inspectPluginModule, toBase64 } from "./shared";
 import { addMember, call, createWorkspace, describeDb, registerUser } from "./helpers";
 
 // parity: the sandbox runs in the server (wasmi); these stand in for the direct imports.

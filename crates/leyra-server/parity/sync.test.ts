@@ -1,6 +1,6 @@
 import { it, expect, beforeAll, afterAll } from "bun:test";
 import * as Y from "yjs";
-import { createBlock, fromBase64, readBlocks, reconcileBlocks, toBase64, type ServerMessage } from "@leyra/shared";
+import { createBlock, fromBase64, readBlocks, reconcileBlocks, toBase64, type ServerMessage } from "./shared";
 import { addMember, BASE_URL, call, createWorkspace, describeDb, registerUser, WS_URL, type TestUser } from "./helpers";
 
 // parity: the Bun suite started its own sync server and reached into docStore/sql; here the sync

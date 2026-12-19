@@ -15,8 +15,8 @@ path = "src/main.rs"
 [features]
 postgres = ["dep:postgres", "dep:bytes"]
 meilisearch = ["dep:ureq"]
-# Everything the Bun deployment ran on.
-bun-services = ["postgres", "meilisearch"]
+# The deployment stack (infra/docker-compose.yml): Postgres + Meilisearch, and S3 storage by default.
+services = ["postgres", "meilisearch"]
 
 [dependencies]
 leyra-shared.workspace = true
@@ -43,8 +43,8 @@ wasmtime = { version = "51", default-features = false, features = ["cranelift", 
 # TLS for SMTP (implicit TLS / STARTTLS) and https S3 endpoints; ring keeps the build C-compiler-only.
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 webpki-roots = "1"
-# Opt-in, for running against the Bun version's services (the desktop app builds without them):
-# `postgres`: the Bun Postgres database (DRIZZLE_DATABASE_URL / POSTGRES_URL);
+# Opt-in, for the server deployment (the desktop app builds without them):
+# `postgres`: Postgres (DRIZZLE_DATABASE_URL / POSTGRES_URL), the schema in migrations/;
 # `meilisearch`: Meilisearch for search (MEILI_HOST, MEILI_MASTER_KEY).
 postgres = { version = "0.19", optional = true, features = ["with-chrono-0_4", "with-uuid-1", "with-serde_json-1"] }
 bytes = { version = "1", optional = true }

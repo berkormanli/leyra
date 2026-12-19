@@ -1,8 +1,9 @@
 **/node_modules
-**/.svelte-kit
-**/build
-**/test-results
-**/playwright-report
+**/target
 .git
+.claude
 .env
 infra/.env
+spike
+site
+docs

@@ -1,6 +1,8 @@
 /**
- * Runs the parity suite against the Rust server:
+ * Runs the server's HTTP test suite (the Bun backend's tests, kept as the parity suite) against
+ * leyra-server. Once: `bun install --cwd crates/leyra-server/parity`, then
  *   bun crates/leyra-server/parity/run.ts [test files...]   (default: every *.test.ts here)
+ * shared/ is the Bun version's packages/shared, which some tests use to build plugins and blocks.
  * Builds leyra-server (debug), starts it with an in-memory database and test hooks on a free
  * port, runs `bun test`, stops it, exits with bun's exit code.
  */
@@ -10,8 +12,8 @@ const root = join(import.meta.dir, "../../..");
 const dir = import.meta.dir;
 const exe = join(root, "target/debug", process.platform === "win32" ? "leyra-server.exe" : "leyra-server");
 
-// LEYRA_PARITY_FEATURES=bun-services (with DRIZZLE_DATABASE_URL and MEILI_HOST set) runs the suite
-// on the Bun deployment's Postgres and Meilisearch instead of SQLite.
+// LEYRA_PARITY_FEATURES=services (with DRIZZLE_DATABASE_URL and MEILI_HOST set) runs the suite
+// on Postgres and Meilisearch instead of SQLite.
 const features = process.env.LEYRA_PARITY_FEATURES ? ["--features", process.env.LEYRA_PARITY_FEATURES] : [];
 const build = Bun.spawnSync(["cargo", "build", "-q", "-p", "leyra-server", ...features], { cwd: root, stdout: "inherit", stderr: "inherit" });
 if (build.exitCode !== 0) process.exit(build.exitCode ?? 1);
@@ -34,7 +36,7 @@ const env: Record<string, string> = {
   SEARCH_DEBOUNCE_MS: "50",
   LEYRA_PARITY_PORT: String(port)
 };
-// Bun loads the repo's .env (the Bun dev setup's Postgres and Meilisearch); the default run is on
+// Bun loads a .env from the working folder (Postgres and Meilisearch settings); the default run is on
 // SQLite, so those only pass through when the services build was asked for.
 if (!features.length) for (const k of ["DRIZZLE_DATABASE_URL", "POSTGRES_URL", "MEILI_HOST"]) delete env[k];
 const server = Bun.spawn([exe], { cwd: root, env, stdout: "inherit", stderr: "inherit" });
@@ -54,7 +56,7 @@ if (!up) {
 }
 const files = process.argv.slice(2);
 const test = Bun.spawn(["bun", "test", "--timeout", "20000", ...(files.length ? files : [dir])], {
-  cwd: root,
+  cwd: dir,
   env: { ...env, LEYRA_TEST_BASE_URL: base },
   stdout: "inherit",
   stderr: "inherit"

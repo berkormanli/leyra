@@ -2,23 +2,15 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "leyra-dev",
-      "runtimeExecutable": "env",
-      "runtimeArgs": [
-        "DRIZZLE_DATABASE_URL=postgres://localhost:5432/leyra_scratch",
-        "SEARCH_ENABLED=false",
-        "bun",
-        "scripts/dev.ts"
-      ],
+      "name": "leyra-server",
+      "runtimeExecutable": "cargo",
+      "runtimeArgs": ["run", "-p", "leyra-server"],
       "port": 3000
     },
     {
       "name": "site",
       "runtimeExecutable": "bun",
-      "runtimeArgs": [
-        "run",
-        "site:serve"
-      ],
+      "runtimeArgs": ["site/_src/serve.ts"],
       "port": 4321
     }
   ]

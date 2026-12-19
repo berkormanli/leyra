@@ -1,0 +1,8 @@
+{
+  "name": "leyra-server-parity",
+  "private": true,
+  "description": "The server's HTTP test suite (originally the Bun backend's tests), run against leyra-server by run.ts.",
+  "dependencies": {
+    "yjs": "13.6.27"
+  }
+}

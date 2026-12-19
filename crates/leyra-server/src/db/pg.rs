@@ -1,4 +1,4 @@
-//! Postgres with the Bun version's schema (packages/db/migrations, applied and tracked the way
+//! Postgres with the Bun version's schema (migrations/, applied and tracked the way
 //! packages/db/src/migrate.ts does), so the Rust server runs on a database the Bun server made.
 //!
 //! The services' SQL is written for SQLite; [`translate`] rewrites the few SQLite idioms they use.
@@ -22,11 +22,11 @@ use rusqlite::{Error, Result};
 use super::conn::Row;
 
 const MIGRATIONS: &[(&str, &str)] = &[
-    ("000_initial.sql", include_str!("../../../../packages/db/migrations/000_initial.sql")),
-    ("001_add_db_views.sql", include_str!("../../../../packages/db/migrations/001_add_db_views.sql")),
-    ("002_complete_schema.sql", include_str!("../../../../packages/db/migrations/002_complete_schema.sql")),
-    ("003_automations.sql", include_str!("../../../../packages/db/migrations/003_automations.sql")),
-    ("004_plugins.sql", include_str!("../../../../packages/db/migrations/004_plugins.sql")),
+    ("000_initial.sql", include_str!("../../migrations/000_initial.sql")),
+    ("001_add_db_views.sql", include_str!("../../migrations/001_add_db_views.sql")),
+    ("002_complete_schema.sql", include_str!("../../migrations/002_complete_schema.sql")),
+    ("003_automations.sql", include_str!("../../migrations/003_automations.sql")),
+    ("004_plugins.sql", include_str!("../../migrations/004_plugins.sql")),
 ];
 const TRACKING_TABLE: &str = "_leyra_migrations";
 
@@ -404,7 +404,7 @@ mod tests {
     use super::translate;
     use crate::db::{Db, new_id, now, params};
 
-    /// Against a real Postgres (CI's `bun-services` job sets `LEYRA_TEST_POSTGRES_URL`): the Bun
+    /// Against a real Postgres (CI's `services` job sets `LEYRA_TEST_POSTGRES_URL`): the Bun
     /// schema, every column type round-tripping as SQLite holds it, errors as SQLite reports them,
     /// and SQLite's carry-on-after-an-error inside a transaction.
     #[test]

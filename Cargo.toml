@@ -1,5 +1,5 @@
-# Rust rebuild of Leyra (see crates/README.md). The Bun/TS version in apps/ and packages/ stays the
-# reference until the Rust version reaches parity.
+# Leyra: the server, the desktop app and their shared model (see README.md). The Bun/TypeScript
+# version it was ported from is kept at the git tag `bun-final`.
 [workspace]
 resolver = "2"
 members = ["crates/leyra-shared", "crates/leyra-server", "crates/leyra-app"]

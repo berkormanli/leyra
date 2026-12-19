@@ -1,78 +1,40 @@
-# Full local stack (TECHNICAL_SOURCE_OF_TRUTH.md §9).
-#   cp infra/.env.example infra/.env && bun run stack:up && bun run stack:smoke
+# Full stack: the Leyra server on Postgres, Meilisearch, MinIO (S3) and MailHog.
+#   cp infra/.env.example infra/.env && docker compose -f infra/docker-compose.yml --env-file infra/.env up -d --build
+# Open http://localhost:3000 (the server also serves the web app and the sync socket at /sync).
 name: leyra
 
-x-backend-env: &backend-env
-  NODE_ENV: production
-  DRIZZLE_DATABASE_URL: ${DRIZZLE_DATABASE_URL:-postgres://postgres:postgres@postgres:5432/leyra}
-  JWT_SECRET: ${JWT_SECRET:-changeme}
-  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
-  APP_URL: ${APP_URL:-http://localhost:3000}
-  SECURE_COOKIES: ${SECURE_COOKIES:-false}
-  MAGIC_LINK_DEV_EXPOSE: ${MAGIC_LINK_DEV_EXPOSE:-false}
-  MEILI_HOST: http://meilisearch:7700
-  MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-devkey}
-  MINIO_ENDPOINT: http://minio:9000
-  MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
-  MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minio}
-  MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minio123}
-  MINIO_BUCKET: ${MINIO_BUCKET:-files}
-  SMTP_HOST: mailhog
-  SMTP_PORT: "1025"
-  API_PORT: "3000"
-  SYNC_PORT: "3001"
-
-# The backend image builds the web app from pulsar-hub (products/leyra), next to this repo.
-x-backend-build: &backend-build
-  context: ..
-  dockerfile: infra/Dockerfile.backend
-  additional_contexts:
-    hub: ../../pulsar-hub
-
 services:
-  migrate:
-    build: *backend-build
-    working_dir: /app/packages/db
-    command: ["bun", "src/migrate.ts"]
-    environment: *backend-env
+  # Builds the web app from pulsar-hub (products/leyra), next to this repo. Migrations run at startup.
+  server:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      additional_contexts:
+        hub: ../../pulsar-hub
+    environment:
+      DRIZZLE_DATABASE_URL: ${DRIZZLE_DATABASE_URL:-postgres://postgres:postgres@postgres:5432/leyra}
+      JWT_SECRET: ${JWT_SECRET:-changeme}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      SECURE_COOKIES: ${SECURE_COOKIES:-false}
+      MAGIC_LINK_DEV_EXPOSE: ${MAGIC_LINK_DEV_EXPOSE:-false}
+      DISABLE_SIGNUP: ${DISABLE_SIGNUP:-false}
+      MEILI_HOST: http://meilisearch:7700
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-devkey}
+      STORAGE_DRIVER: s3
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minio}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minio123}
+      MINIO_BUCKET: ${MINIO_BUCKET:-files}
+      SMTP_HOST: mailhog
+      SMTP_PORT: "1025"
+    ports: ["3000:3000"]
+    volumes: [data:/data]
     depends_on:
       postgres: { condition: service_healthy }
-    restart: "no"
-
-  # The API also serves the web app (LEYRA_WEB_DIR) and, with SYNC_ON_API, the sync socket at
-  # /sync: open http://localhost:3000.
-  api:
-    build: *backend-build
-    command: ["bun", "src/app.ts"]
-    environment:
-      <<: *backend-env
-      LEYRA_WEB_DIR: /app/web
-      SYNC_ON_API: "1"
-    ports: ["3000:3000"]
-    depends_on:
-      migrate: { condition: service_completed_successfully }
       meilisearch: { condition: service_healthy }
       minio: { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "bun", "-e", "fetch('http://localhost:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 10s
-
-  sync:
-    build: *backend-build
-    command: ["bun", "src/sync/server.ts"]
-    environment: *backend-env
-    ports: ["3001:3001"]
-    depends_on:
-      migrate: { condition: service_completed_successfully }
-    healthcheck:
-      test: ["CMD", "bun", "-e", "fetch('http://localhost:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 10s
 
   postgres:
     image: postgres:16
@@ -122,6 +84,7 @@ services:
     ports: ["1025:1025", "8025:8025"]
 
 volumes:
+  data:
   pgdata:
   meili:
   minio:

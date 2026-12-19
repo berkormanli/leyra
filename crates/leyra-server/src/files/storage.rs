@@ -417,7 +417,7 @@ mod tests {
         assert!(!s.serves_blobs());
     }
 
-    /// Against a real MinIO (CI's `bun-services` job sets `LEYRA_TEST_S3_ENDPOINT`, with
+    /// Against a real MinIO (CI's `services` job sets `LEYRA_TEST_S3_ENDPOINT`, with
     /// infra/docker-compose.yml's credentials and bucket): a browser uploads and downloads through
     /// the signed URLs, the server sees and deletes the object, a changed signature is refused.
     #[tokio::test]

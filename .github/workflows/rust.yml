@@ -1,15 +1,15 @@
 name: rust
 
-# The Rust port (crates/): tests, a release build and the desktop app's self-test on macOS, Linux
-# and Windows. The self-test drives the real app in-process (see crates/leyra-app/src/selftest.rs)
+# Leyra (crates/): tests, a release build and the desktop app's self-test on macOS, Linux and
+# Windows. The self-test drives the real app in-process (see crates/leyra-app/src/selftest.rs)
 # and writes selftest.json; a job fails when any of its checks fails. Its report, screenshots and
 # memory readings are uploaded as artifacts.
 on:
   push:
     branches: [main, master, rust-port]
-    paths: ["crates/**", "packages/db/migrations/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml"]
   pull_request:
-    paths: ["crates/**", "packages/db/migrations/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml"]
   workflow_dispatch:
 
 permissions:
@@ -24,10 +24,9 @@ env:
   RUST_TOOLCHAIN: "1.100.1"
 
 jobs:
-  bun-services:
-    # The server on the Bun deployment's own services (infra/docker-compose.yml): Postgres 16 with
-    # packages/db's migrations, Meilisearch v1.8 and MinIO. The Bun backend's test suite runs
-    # against it (its file tests on the memory driver, whose signed URLs they check; the S3 driver
+  services:
+    # The server on the deployment's services (infra/docker-compose.yml): Postgres 16, Meilisearch
+    # v1.8 and MinIO. The server's HTTP test suite (crates/leyra-server/parity) runs against it (its file tests on the memory driver, whose signed URLs they check; the S3 driver
     # has its own test against MinIO).
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -68,12 +67,12 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - uses: Swatinem/rust-cache@v2
       - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile --cwd crates/leyra-server/parity
       - name: Server tests on Postgres
-        run: cargo test -p leyra-server --features bun-services
-      - name: The Bun backend's test suite on Postgres + Meilisearch
+        run: cargo test -p leyra-server --features services
+      - name: HTTP test suite on Postgres + Meilisearch
         env:
-          LEYRA_PARITY_FEATURES: bun-services
+          LEYRA_PARITY_FEATURES: services
         run: bun crates/leyra-server/parity/run.ts
 
   macos:
