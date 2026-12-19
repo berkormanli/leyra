@@ -371,6 +371,47 @@ mod tests {
         assert_eq!(a.blocks()[0].text(), "XYabcdef");
     }
 
+    /// y-bindings.ts (`bindEditorToYDoc`): `read` is `readBlocks`, `apply(next)` reconciles
+    /// `next` into the doc, and the blocks follow every change, local or remote.
+    #[test]
+    fn binds_the_block_list_like_y_bindings() {
+        let mut c = Collab::new(None, None);
+        let (a, b, d) = (para("one"), para("two"), create_block(BlockType::Todo, props(&[("text", json!("three")), ("done", json!(false))])));
+        let steps: Vec<Vec<BlockNode>> = vec![
+            vec![a.clone()],
+            vec![a.clone(), b.clone(), d.clone()],
+            // props change
+            vec![a.clone(), b.clone(), { let mut d = d.clone(); d.props.insert("done".into(), json!(true)); d }],
+            // move
+            vec![d.clone(), a.clone(), b.clone()],
+            // delete
+            vec![d.clone(), b.clone()],
+        ];
+        for next in &steps {
+            c.apply(next);
+            let read = c.blocks();
+            let ids = |l: &[BlockNode]| l.iter().map(|x| (x.id.clone(), x.text().to_string())).collect::<Vec<_>>();
+            assert_eq!(ids(&read), ids(next));
+            for (r, n) in read.iter().zip(next) {
+                assert_eq!(r.props, n.props, "props of {}", n.id);
+            }
+        }
+        // A peer's change (here: a block it inserts) shows in the bound list.
+        let peer = ydoc::doc_from_state(&ydoc::encode_state(c.doc())).unwrap();
+        let before = ydoc::state_vector(&peer);
+        {
+            let arr = ydoc::blocks_array(&peer);
+            let mut txn = peer.transact_mut();
+            let mut list = ydoc::read_blocks_in(&txn, &arr);
+            list.push(para("from a peer"));
+            ydoc::reconcile_blocks_in(&mut txn, &arr, &list);
+        }
+        let update = ydoc::encode_diff(&peer, &before);
+        let ch = c.handle(TransportEvent::Message(ServerMessage::Sync { payload: to_base64(&update), initial: None, state_vector: None }), None);
+        assert!(ch.blocks);
+        assert_eq!(c.blocks().last().map(|x| x.text().to_string()).as_deref(), Some("from a peer"));
+    }
+
     #[test]
     fn offline_copy_round_trips() {
         let dir = std::env::temp_dir().join(format!("leyra-collab-{}", uuid::Uuid::new_v4().simple()));

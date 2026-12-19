@@ -3,6 +3,8 @@
 
 pub mod client;
 pub mod types;
+#[cfg(test)]
+mod contract;
 
 use leyra_shared::automations::{AutomationAction, AutomationTrigger};
 use leyra_shared::database::{DbEntry, DbProperty, ViewConfig};
@@ -88,7 +90,8 @@ pub fn workspace(c: &Client, id: &str) -> ApiResult<Workspace> {
 pub fn tree(c: &Client, id: &str) -> ApiResult<Tree> {
     c.get(&format!("/api/v1/workspaces/{id}/tree"))
 }
-pub fn update_workspace(c: &Client, id: &str, name: &str) -> ApiResult<Workspace> {
+/// The reply is the workspace row (no `role`: the web types it as `Workspace` but never reads it).
+pub fn update_workspace(c: &Client, id: &str, name: &str) -> ApiResult<Value> {
     c.patch(&format!("/api/v1/workspaces/{id}"), json!({ "name": name }))
 }
 pub fn remove_workspace(c: &Client, id: &str) -> ApiResult<Value> {
@@ -100,7 +103,8 @@ pub fn members(c: &Client, id: &str) -> ApiResult<Vec<Member>> {
 pub fn invite(c: &Client, id: &str, email: &str, role: &str) -> ApiResult<Member> {
     c.post(&format!("/api/v1/workspaces/{id}/members"), json!({ "email": email, "role": role }))
 }
-pub fn change_role(c: &Client, id: &str, user_id: &str, role: &str) -> ApiResult<Member> {
+/// The reply is the membership row (no `email`/`name`, unlike the members list).
+pub fn change_role(c: &Client, id: &str, user_id: &str, role: &str) -> ApiResult<Value> {
     c.post(&format!("/api/v1/workspaces/{id}/members/{user_id}/role"), json!({ "role": role }))
 }
 pub fn remove_member(c: &Client, id: &str, user_id: &str) -> ApiResult<Value> {
