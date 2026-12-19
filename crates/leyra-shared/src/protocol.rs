@@ -265,6 +265,18 @@ pub fn color_for_user(user_id: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    // packages/shared/tests/shared.test.ts: "base64 round-trips binary"
+    #[test]
+    fn base64_round_trips_binary() {
+        use base64::Engine;
+        for len in [0usize, 1, 2, 3, 4, 255, 1000] {
+            let bytes: Vec<u8> = (0..len).map(|i| ((i * 37) % 256) as u8).collect();
+            let encoded = super::to_base64(&bytes);
+            assert_eq!(encoded, base64::engine::general_purpose::STANDARD.encode(&bytes));
+            assert_eq!(super::from_base64(&encoded), bytes);
+        }
+    }
+
     use super::*;
     use serde_json::json;
 

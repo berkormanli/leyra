@@ -61,3 +61,16 @@ pub fn max_role(a: Option<Role>, b: Option<Role>) -> Option<Role> {
 pub fn can_edit(role: Option<Role>) -> bool {
     has_role(role, Role::Editor)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // packages/shared/tests/shared.test.ts: "ranks roles"
+    #[test]
+    fn ranks_roles() {
+        assert!(has_role(Some(Role::Admin), Role::Editor));
+        assert!(!has_role(Some(Role::Viewer), Role::Editor));
+        assert!(!has_role(None, Role::Viewer));
+    }
+}

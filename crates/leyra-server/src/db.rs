@@ -422,4 +422,60 @@ mod tests {
         let db = super::Db::open(":memory:").unwrap();
         assert!(db.ping());
     }
+
+    fn names(db: &super::Db, kind: &str, table: Option<&str>) -> Vec<String> {
+        let conn = db.conn.lock().unwrap();
+        let sql = match table {
+            Some(_) => "SELECT name FROM sqlite_master WHERE type = ?1 AND tbl_name = ?2",
+            None => "SELECT name FROM sqlite_master WHERE type = ?1 AND ?2 IS NULL",
+        };
+        let mut stmt = conn.prepare(sql).unwrap();
+        stmt.query_map(rusqlite::params![kind, table], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    }
+
+    // packages/db/tests/schema.test.ts: "defines every table from the spec"
+    #[test]
+    fn defines_every_table_from_the_spec() {
+        let db = super::Db::open(":memory:").unwrap();
+        let tables = names(&db, "table", None);
+        for required in [
+            "workspaces", "users", "memberships", "pages", "blocks", "databases", "db_properties", "db_entries", "db_entry_properties",
+            "relations", "files", "permissions", "page_updates", "database_updates", "versions",
+            // the rest of packages/db's schema
+            "db_views", "db_view_preferences", "refresh_tokens", "magic_links", "audit_logs", "page_templates",
+        ] {
+            assert!(tables.iter().any(|t| t == required), "missing table {required}");
+        }
+    }
+
+    // "declares the unique indexes upserts rely on"
+    #[test]
+    fn declares_the_unique_indexes_upserts_rely_on() {
+        let db = super::Db::open(":memory:").unwrap();
+        for (table, index) in [
+            ("memberships", "memberships_workspace_user_idx"),
+            ("db_views", "db_views_db_name_idx"),
+            ("db_view_preferences", "db_view_preferences_user_db_idx"),
+            ("db_entry_properties", "db_entry_properties_entry_property_idx"),
+            ("page_updates", "page_updates_page_seq_idx"),
+        ] {
+            assert!(names(&db, "index", Some(table)).iter().any(|i| i == index), "missing index {index}");
+            let conn = db.conn.lock().unwrap();
+            let sql: String = conn.query_row("SELECT sql FROM sqlite_master WHERE name = ?1", [index], |r| r.get(0)).unwrap();
+            assert!(sql.starts_with("CREATE UNIQUE INDEX"), "{index} is not unique");
+        }
+    }
+
+    // "cascades block children and page deletes"
+    #[test]
+    fn cascades_block_children_and_page_deletes() {
+        let db = super::Db::open(":memory:").unwrap();
+        let conn = db.conn.lock().unwrap();
+        let mut stmt = conn.prepare("SELECT on_delete FROM pragma_foreign_key_list('blocks')").unwrap();
+        let actions: Vec<String> = stmt.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert!(!actions.is_empty());
+        assert!(actions.iter().all(|a| a == "CASCADE"), "{actions:?}");
+        let on: i64 = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
+        assert_eq!(on, 1, "foreign keys must be enforced for the cascades");
+    }
 }
