@@ -8,7 +8,7 @@
 //! On Linux the same goes through the X11 CLIPBOARD selection's `text/html` target (what browsers
 //! and office apps offer there); Wayland desktops bridge it through XWayland. Copy owns the
 //! selection from a small thread that serves the text and HTML targets until another app copies.
-//! On macOS there is no HTML flavour here yet: paste takes the plain-text path.
+//! On macOS it is the general pasteboard's `public.html` type, next to its plain text.
 
 /// The CF_HTML document for an HTML fragment (UTF-8, byte offsets in the header).
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -198,13 +198,13 @@ pub use imp::{read_html, restore, save, write_text_and_html};
 
 /// The HTML document copy puts on the Linux clipboard: the CF_HTML body (fragment markers kept,
 /// so both platforms paste and test the same markup).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 fn html_document(fragment: &str) -> String {
     format!("<html>\n<body>\n<!--StartFragment-->{fragment}<!--EndFragment-->\n</body>\n</html>")
 }
 
 /// Text in a `text/html` selection: UTF-8, or UTF-16 with a byte-order mark (Firefox).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 fn decode_html(bytes: &[u8]) -> Option<String> {
     let text = match bytes {
         [0xff, 0xfe, rest @ ..] => String::from_utf16_lossy(&rest.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()),
@@ -431,12 +431,96 @@ mod imp {
 #[cfg(target_os = "linux")]
 pub use imp::{read_html, restore, save, write_text_and_html};
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+mod imp {
+    //! The general pasteboard: `public.html` and `public.utf8-plain-text`. Its change count says
+    //! whether another app copied since.
+
+    use objc2::rc::Retained;
+    use objc2_app_kit::{NSPasteboard, NSPasteboardType, NSPasteboardTypeHTML, NSPasteboardTypeString};
+    use objc2_foundation::NSString;
+
+    fn board() -> Retained<NSPasteboard> {
+        NSPasteboard::generalPasteboard()
+    }
+
+    fn html_type() -> &'static NSPasteboardType {
+        // SAFETY: an AppKit constant, valid for the life of the process.
+        unsafe { NSPasteboardTypeHTML }
+    }
+
+    fn text_type() -> &'static NSPasteboardType {
+        // SAFETY: as above.
+        unsafe { NSPasteboardTypeString }
+    }
+
+    fn read(kind: &NSPasteboardType) -> Option<String> {
+        board().stringForType(kind).map(|s| s.to_string())
+    }
+
+    pub fn read_html() -> Option<String> {
+        super::decode_html(read(html_type())?.as_bytes())
+    }
+
+    fn put(text: &str, html: Option<&str>) -> bool {
+        let board = board();
+        board.clearContents();
+        let mut ok = board.setString_forType(&NSString::from_str(text), text_type());
+        if let Some(html) = html {
+            ok &= board.setString_forType(&NSString::from_str(html), html_type());
+        }
+        ok
+    }
+
+    pub fn write_text_and_html(text: &str, html_fragment: &str) -> bool {
+        put(text, Some(&super::html_document(html_fragment)))
+    }
+
+    /// What was on the pasteboard: its text and HTML.
+    pub struct Saved {
+        text: Option<Vec<u8>>,
+        html: Option<String>,
+        ours: Option<isize>,
+    }
+
+    pub fn save() -> Saved {
+        Saved { text: read(text_type()).map(String::into_bytes), html: read(html_type()), ours: None }
+    }
+
+    impl Saved {
+        pub fn text(&self) -> Option<&[u8]> {
+            self.text.as_deref()
+        }
+
+        pub fn mark_ours(&mut self) {
+            self.ours = Some(board().changeCount());
+        }
+    }
+
+    /// Puts the saved text (and HTML) back, unless another app copied since [`Saved::mark_ours`].
+    pub fn restore(saved: Saved) -> bool {
+        if saved.ours.is_some_and(|c| c != board().changeCount()) {
+            return false;
+        }
+        match saved.text {
+            Some(text) => put(&String::from_utf8_lossy(&text), saved.html.as_deref()),
+            None => {
+                board().clearContents();
+                true
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use imp::{read_html, restore, save, write_text_and_html};
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn read_html() -> Option<String> {
     None
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn write_text_and_html(_text: &str, _html_fragment: &str) -> bool {
     false
 }

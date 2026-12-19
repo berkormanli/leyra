@@ -54,3 +54,15 @@ x11rb = { version = "0.13", features = ["shape", "xtest"] }
 wry = { version = "0.58", default-features = false, features = ["os-webview", "x11"] }
 gtk = "0.19"
 webkit2gtk = { version = "3", features = ["v2_38"] }
+
+# macOS: the pasteboard's public.html type (os_clipboard.rs), and inline video embeds in a
+# WKWebView through wry, a subview of GPUI's view clipped by a layer mask (editor/player.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSGeometry", "NSObjCRuntime", "NSArray"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSResponder", "NSView", "NSWindow", "NSWorkspace", "NSRunningApplication", "NSEvent", "NSScreen", "NSGraphics", "objc2-core-graphics", "objc2-quartz-core"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CAShapeLayer", "CAMediaTiming", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGPath", "CGAffineTransform", "CGEvent", "CGEventTypes", "CGEventSource"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKWebView", "WKNavigation", "objc2-app-kit"] }

@@ -377,7 +377,7 @@ fn placement(target: &Target, occluders: &[Bounds<Pixels>], scale: f32, window_v
 
 /// The window region as rectangles (the X Shape extension takes these): the rounded box, cut to
 /// the shown part, minus the holes; rows with the same spans are merged.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 fn region_rects(p: &Placement) -> Vec<x11_rect::Rectangle> {
     let [_, _, w, h] = p.bounds;
     let r = p.radius.min(w / 2).min(h / 2).max(0);
@@ -451,9 +451,33 @@ fn wrapper_html(src: &str, chained: bool) -> String {
          overscroll-behavior:none;background:#000}}body{{margin:0;height:20000px}}iframe{{position:fixed;inset:0;display:block;width:100%;height:100%;\
          border:none}}</style></head><body><iframe title=\"Embedded media\" src=\"{src}\" \
          allow=\"autoplay; encrypted-media; picture-in-picture; fullscreen\" allowfullscreen></iframe><script>const MID=10000;scrollTo(0,MID);\
-         let last=MID,idle=0;addEventListener('scroll',()=>{{const d=scrollY-last;last=scrollY;if(d&&window.ipc)window.ipc.postMessage('wheel:'+d);\
-         clearTimeout(idle);idle=setTimeout(()=>{{scrollTo(0,MID);last=MID}},200)}},{{passive:true}});</script></body></html>"
+         let last=MID;addEventListener('scroll',()=>{{const d=scrollY-last;last=scrollY;if(d&&window.ipc)window.ipc.postMessage('wheel:'+d);\
+         if(Math.abs(scrollY-MID)>MID/2){{scrollTo(0,MID);last=MID}}}},{{passive:true}});</script></body></html>"
     )
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+/// Run in every frame (the provider's too): a wheel that the frame neither cancels nor can
+/// scroll with is reported to the app, which scrolls the page (what chaining does in a browser).
+/// WebKit also hands such a wheel to the parent frame, aimed at the `<iframe>`: that copy is
+/// the inner frame's to report, so it is left alone.
+const FORWARD_WHEEL_JS: &str = "(()=>{const h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.ipc;if(!h)return;\
+    const off=o=>o==='hidden'||o==='clip';\
+    const room=(el,dy)=>dy>0?el.scrollTop+el.clientHeight<el.scrollHeight-1:el.scrollTop>0;\
+    const can=(t,dy)=>{const d=document.documentElement,b=document.body;\
+    for(let el=t&&t.nodeType===1?t:t&&t.parentElement;el&&el!==d&&el!==b;el=el.parentElement){const o=getComputedStyle(el).overflowY;\
+    if((o==='auto'||o==='scroll')&&el.scrollHeight>el.clientHeight&&room(el,dy))return true}\
+    const ro=getComputedStyle(d).overflowY,bo=b?getComputedStyle(b).overflowY:'visible';\
+    const v=document.scrollingElement;return!!v&&!off(ro)&&!(ro==='visible'&&off(bo))&&room(v,dy)};\
+    addEventListener('wheel',e=>{if(e.defaultPrevented||e.ctrlKey||!e.deltaY||(e.target&&e.target.tagName==='IFRAME')||can(e.target,e.deltaY))return;\
+    const dy=e.deltaMode===1?e.deltaY*40:e.deltaMode===2?e.deltaY*innerHeight:e.deltaY;h.postMessage('wheel:'+dy)},{passive:true})})()";
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+/// `scheme://host[:port]` of an http(s) URL.
+fn origin_of(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://").map(|r| ("https", r)).or_else(|| url.strip_prefix("http://").map(|r| ("http", r)))?;
+    let host = rest.1.split(['/', '?', '#']).next().filter(|h| !h.is_empty())?;
+    Some(format!("{}://{}", rest.0, host.to_ascii_lowercase()))
 }
 
 /// The self-test's stand-in for a provider's player: a moving bar, no network.
@@ -752,20 +776,6 @@ mod native {
     /// in a page that sends no referrer, and a `leyra:` page sends none. WebKit is handed the page
     /// itself (`load_html` with this as its base), so nothing is fetched from it.
     const PAGE: &str = "https://leyra.localhost/player";
-    /// Run in every frame (the provider's too): a wheel that the frame neither cancels nor can
-    /// scroll with is reported to the app, which scrolls the page (what chaining does in a browser).
-    /// WebKit also hands such a wheel to the parent frame, aimed at the `<iframe>`: that copy is
-    /// the inner frame's to report, so it is left alone.
-    const FORWARD_WHEEL_JS: &str = "(()=>{const h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.ipc;if(!h)return;\
-        const off=o=>o==='hidden'||o==='clip';\
-        const room=(el,dy)=>dy>0?el.scrollTop+el.clientHeight<el.scrollHeight-1:el.scrollTop>0;\
-        const can=(t,dy)=>{const d=document.documentElement,b=document.body;\
-        for(let el=t&&t.nodeType===1?t:t&&t.parentElement;el&&el!==d&&el!==b;el=el.parentElement){const o=getComputedStyle(el).overflowY;\
-        if((o==='auto'||o==='scroll')&&el.scrollHeight>el.clientHeight&&room(el,dy))return true}\
-        const ro=getComputedStyle(d).overflowY,bo=b?getComputedStyle(b).overflowY:'visible';\
-        const v=document.scrollingElement;return!!v&&!off(ro)&&!(ro==='visible'&&off(bo))&&room(v,dy)};\
-        addEventListener('wheel',e=>{if(e.defaultPrevented||e.ctrlKey||!e.deltaY||(e.target&&e.target.tagName==='IFRAME')||can(e.target,e.deltaY))return;\
-        const dy=e.deltaMode===1?e.deltaY*40:e.deltaMode===2?e.deltaY*innerHeight:e.deltaY;h.postMessage('wheel:'+dy)},{passive:true})})()";
 
     static ALIVE: AtomicUsize = AtomicUsize::new(0);
 
@@ -849,7 +859,7 @@ mod native {
             let before = children(&conn, parent);
             // WebKitGTK asks about the iframe's navigations too (WebView2 only the page's): the
             // provider's own pages stay in the player.
-            let provider = origin_of(src);
+            let provider = super::origin_of(src);
             let page = super::wrapper_html(src, false);
             let mut context = wry::WebContext::new(data_dir);
             let view = WebViewBuilder::new_with_web_context(&mut context)
@@ -861,7 +871,7 @@ mod native {
                     let status = if body.is_empty() { 404 } else { 200 };
                     Response::builder().status(status).header("Content-Type", "text/html; charset=utf-8").body(Cow::Owned(body.into_bytes())).unwrap_or_default()
                 })
-                .with_initialization_script_for_main_only(FORWARD_WHEEL_JS, false)
+                .with_initialization_script_for_main_only(super::FORWARD_WHEEL_JS, false)
                 .with_ipc_handler(move |request: Request<String>| {
                     if let Some(dy) = request.body().strip_prefix("wheel:").and_then(|d| d.parse::<f32>().ok()).filter(|d| d.is_finite()).map(|d| d.clamp(-2000., 2000.)) {
                         let _ = wheel.try_send(dy);
@@ -873,7 +883,7 @@ mod native {
                 .with_background_color((0, 0, 0, 255))
                 .with_autoplay(true)
                 .with_navigation_handler(move |url| {
-                    let ours = url == PAGE || url.starts_with(SCHEME) || url == "about:blank" || provider.as_deref().is_some_and(|p| origin_of(&url).as_deref() == Some(p));
+                    let ours = url == PAGE || url.starts_with(SCHEME) || url == "about:blank" || provider.as_deref().is_some_and(|p| super::origin_of(&url).as_deref() == Some(p));
                     if !ours {
                         open_external(&url);
                     }
@@ -996,15 +1006,258 @@ mod native {
         }
     }
 
-    /// `scheme://host[:port]` of an http(s) URL.
-    fn origin_of(url: &str) -> Option<String> {
-        let rest = url.strip_prefix("https://").map(|r| ("https", r)).or_else(|| url.strip_prefix("http://").map(|r| ("http", r)))?;
-        let host = rest.1.split(['/', '?', '#']).next().filter(|h| !h.is_empty())?;
-        Some(format!("{}://{}", rest.0, host.to_ascii_lowercase()))
+}
+
+#[cfg(target_os = "macos")]
+mod native {
+    //! WKWebView through wry (its child web view), moved into a clipping view over GPUI's view:
+    //! the clip view is the shown part (so the scrolled-away part neither draws nor takes clicks),
+    //! and a layer mask rounds the corners and cuts out overlays, as WebView2's window region and
+    //! X11's shape do on the other platforms. As with WebKitGTK, the page doesn't scroll and
+    //! every frame reports the wheels it leaves unused (`FORWARD_WHEEL_JS`).
+
+    use std::borrow::Cow;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use objc2::MainThreadMarker;
+    use objc2::rc::Retained;
+    use objc2_app_kit::{NSEvent, NSScreen, NSView, NSWorkspace};
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+    use objc2_core_graphics::{CGEvent, CGMutablePath, CGScrollEventUnit};
+    use objc2_foundation::{NSString, NSURL};
+    use objc2_quartz_core::CAShapeLayer;
+    use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, WindowHandle};
+    use wry::dpi::{PhysicalPosition, PhysicalSize};
+    use wry::http::{Request, Response};
+    use wry::{NewWindowResponse, Rect, WebViewBuilder, WebViewExtMacOS as _};
+
+    use super::Placement;
+    use super::x11_rect::Rectangle;
+
+    pub const SUPPORTED: bool = true;
+    /// The app's own scheme: the offline test page.
+    const SCHEME: &str = "leyra://localhost/";
+    pub const TEST_SRC: &str = "leyra://localhost/test-player";
+    /// The player page's address: https, as on the other platforms (YouTube refuses to play in a
+    /// page that sends no referrer). WebKit is handed the page itself, so nothing is fetched.
+    const PAGE: &str = "https://leyra.localhost/player";
+
+    static ALIVE: AtomicUsize = AtomicUsize::new(0);
+
+    pub fn alive() -> usize {
+        ALIVE.load(Ordering::SeqCst)
+    }
+
+    /// The frontmost app's process id (starting a player must not bring Leyra forward).
+    pub fn foreground_window() -> usize {
+        NSWorkspace::sharedWorkspace().frontmostApplication().map(|a| a.processIdentifier() as usize).unwrap_or(0)
+    }
+
+    /// GPUI's view, by its raw handle (taken while the window was borrowed).
+    struct Parent(RawWindowHandle);
+    impl HasWindowHandle for Parent {
+        fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+            // SAFETY: the view outlives this call (the web view is built right away, on its thread).
+            Ok(unsafe { WindowHandle::borrow_raw(self.0) })
+        }
+    }
+
+    pub struct Webview {
+        view: wry::WebView,
+        /// GPUI's view, and the view clipping the web view to its shown part (inside GPUI's).
+        host: Retained<NSView>,
+        clip: Retained<NSView>,
+        shown: bool,
+        /// The mask's rectangles (physical pixels, top-left origin), for the self-test.
+        region: Vec<Rectangle>,
+    }
+
+    fn scale(view: &NSView) -> f64 {
+        view.window().map(|w| w.backingScaleFactor()).unwrap_or(1.)
+    }
+
+    impl Webview {
+        pub fn new(parent: RawWindowHandle, src: &str, data_dir: Option<PathBuf>, wheel: async_channel::Sender<f32>) -> Result<Self, String> {
+            let RawWindowHandle::AppKit(handle) = parent else {
+                return Err("The video player could not start (no AppKit view)".into());
+            };
+            let mtm = MainThreadMarker::new().ok_or("The video player must start on the main thread")?;
+            // SAFETY: GPUI's live NSView, retained here for the player's life.
+            let host = unsafe { Retained::retain(handle.ns_view.as_ptr().cast::<NSView>()) }.ok_or("The video player could not start (no AppKit view)")?;
+            let provider = super::origin_of(src);
+            let page = super::wrapper_html(src, false);
+            let mut context = wry::WebContext::new(data_dir);
+            let view = WebViewBuilder::new_with_web_context(&mut context)
+                .with_custom_protocol("leyra".into(), move |_, request: Request<Vec<u8>>| {
+                    let body = match request.uri().path() {
+                        "/test-player" => super::TEST_PLAYER_HTML.to_string(),
+                        _ => String::new(),
+                    };
+                    let status = if body.is_empty() { 404 } else { 200 };
+                    Response::builder().status(status).header("Content-Type", "text/html; charset=utf-8").body(Cow::Owned(body.into_bytes())).unwrap_or_default()
+                })
+                .with_initialization_script_for_main_only(super::FORWARD_WHEEL_JS, false)
+                .with_ipc_handler(move |request: Request<String>| {
+                    if let Some(dy) = request.body().strip_prefix("wheel:").and_then(|d| d.parse::<f32>().ok()).filter(|d| d.is_finite()).map(|d| d.clamp(-2000., 2000.)) {
+                        let _ = wheel.try_send(dy);
+                    }
+                })
+                .with_visible(false)
+                .with_focused(false)
+                .with_bounds(Rect { position: PhysicalPosition::new(0, 0).into(), size: PhysicalSize::new(1u32, 1u32).into() })
+                .with_autoplay(true)
+                .with_navigation_handler(move |url| {
+                    // The page, the app's scheme, and the provider's own pages (WebKit asks about
+                    // the iframe's navigations too); anything else goes to the browser.
+                    let ours = url == PAGE || url.starts_with(SCHEME) || url == "about:blank" || url == "about:srcdoc" || provider.as_deref().is_some_and(|p| super::origin_of(&url).as_deref() == Some(p));
+                    if !ours {
+                        open_external(&url);
+                    }
+                    ours
+                })
+                .with_new_window_req_handler(|url, _| {
+                    open_external(&url);
+                    NewWindowResponse::Deny
+                })
+                .build_as_child(&Parent(parent))
+                .map_err(|e| format!("The video player could not start ({e})"))?;
+            let web = view.webview();
+            web.setWantsLayer(true);
+            let clip = NSView::initWithFrame(mtm.alloc(), CGRect::new(CGPoint::new(0., 0.), CGSize::new(1., 1.)));
+            clip.setWantsLayer(true);
+            if let Some(layer) = clip.layer() {
+                layer.setMasksToBounds(true);
+            }
+            clip.setHidden(true);
+            host.addSubview(&clip);
+            web.removeFromSuperview();
+            clip.addSubview(&web);
+            let base = NSURL::URLWithString(&NSString::from_str(PAGE));
+            // SAFETY: a WKWebView we own, on the main thread.
+            unsafe { web.loadHTMLString_baseURL(&NSString::from_str(&page), base.as_deref()) };
+            ALIVE.fetch_add(1, Ordering::SeqCst);
+            Ok(Webview { view, host, clip, shown: false, region: Vec::new() })
+        }
+
+        pub fn apply(&mut self, p: &Placement) {
+            if !p.visible {
+                self.hide();
+                return;
+            }
+            let [x, y, w, h] = p.bounds;
+            let [l, t, r, b] = p.clip.as_ref().map_or([0, 0, w, h], |(shown, _)| *shown);
+            // The clip view: the shown part, in GPUI's view (points; AppKit's y is up unless flipped).
+            let s = scale(&self.host);
+            let (cw, ch) = ((r - l).max(1) as f64 / s, (b - t).max(1) as f64 / s);
+            let top = (y + t) as f64 / s;
+            let cy = if self.host.isFlipped() { top } else { self.host.frame().size.height - top - ch };
+            self.clip.setFrame(CGRect::new(CGPoint::new((x + l) as f64 / s, cy), CGSize::new(cw, ch)));
+            // The web view keeps the whole box's size, placed in the clip view.
+            let _ = self.view.set_bounds(Rect { position: PhysicalPosition::new(-l, -t).into(), size: PhysicalSize::new(w.max(1) as u32, h.max(1) as u32).into() });
+            let web = self.view.webview();
+            self.region = super::region_rects(p);
+            if let Some(layer) = web.layer() {
+                let s = scale(&web);
+                let flipped = web.isFlipped();
+                let path = CGMutablePath::new();
+                for r in &self.region {
+                    let top = if flipped { r.y as f64 } else { h as f64 - r.y as f64 - r.height as f64 };
+                    let rect = CGRect::new(CGPoint::new(r.x as f64 / s, top / s), CGSize::new(r.width as f64 / s, r.height as f64 / s));
+                    // SAFETY: no transform (null), a path we own.
+                    unsafe { CGMutablePath::add_rect(Some(&path), std::ptr::null(), rect) };
+                }
+                let mask = CAShapeLayer::new();
+                mask.setFrame(layer.bounds());
+                mask.setPath(Some(&path));
+                // SAFETY: a mask layer we own, set on the web view's own layer.
+                unsafe { layer.setMask(Some(&mask)) };
+            }
+            if !self.shown {
+                self.clip.setHidden(false);
+                let _ = self.view.set_visible(true);
+                self.shown = true;
+            }
+        }
+
+        pub fn hide(&mut self) {
+            if self.shown {
+                self.clip.setHidden(true);
+                self.shown = false;
+            }
+        }
+
+        pub fn focus_parent(&self) {
+            let _ = self.view.focus_parent();
+        }
+
+        /// Physical x, y, width, height in GPUI's view (top-left origin).
+        pub fn bounds(&self) -> Option<[i32; 4]> {
+            let web = self.view.webview();
+            let f = web.convertRect_toView(web.bounds(), Some(&self.host));
+            let s = scale(&self.host);
+            let top = if self.host.isFlipped() { f.origin.y } else { self.host.frame().size.height - f.origin.y - f.size.height };
+            Some([(f.origin.x * s).round() as i32, (top * s).round() as i32, (f.size.width * s).round() as i32, (f.size.height * s).round() as i32])
+        }
+
+        /// WebKit lays the page out at the web view's frame.
+        pub fn page_size(&self) -> Option<[i32; 2]> {
+            let web = self.view.webview();
+            let s = scale(&web);
+            let f = web.frame();
+            Some([(f.size.width * s).round() as i32, (f.size.height * s).round() as i32])
+        }
+
+        /// Whether the mask leaves the corners out and keeps the middle.
+        pub fn rounded(&self) -> Option<bool> {
+            let [_, _, w, h] = self.bounds()?;
+            self.view.webview().layer()?.mask()?;
+            let inside = |x: i32, y: i32| self.region.iter().any(|r| x >= r.x as i32 && y >= r.y as i32 && x < r.x as i32 + r.width as i32 && y < r.y as i32 + r.height as i32);
+            let corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)].iter().all(|&(x, y)| !inside(x, y));
+            Some(corners && inside(w / 2, h / 2))
+        }
+
+        /// Self-test: a wheel event made with Core Graphics at `at` (GPUI view coordinates,
+        /// physical), handed straight to the web view (nothing is posted to the system).
+        pub fn test_wheel(&self, at: (i32, i32), notches: i32) -> usize {
+            let web = self.view.webview();
+            let Some(window) = web.window() else { return 0 };
+            let parent = &self.host;
+            let s = scale(&web);
+            let local = if parent.isFlipped() { CGPoint::new(at.0 as f64 / s, at.1 as f64 / s) } else { CGPoint::new(at.0 as f64 / s, parent.frame().size.height - at.1 as f64 / s) };
+            let in_window = parent.convertPoint_toView(local, None);
+            let on_screen = window.convertPointToScreen(in_window);
+            // Core Graphics' global space has its origin at the top left of the main screen.
+            let Some(mtm) = MainThreadMarker::new() else { return 0 };
+            let main_height = NSScreen::screens(mtm).firstObject().map(|m| m.frame().size.height).unwrap_or(0.);
+            let global = CGPoint::new(on_screen.x, main_height - on_screen.y);
+            let mut sent = 0;
+            for _ in 0..notches.unsigned_abs() {
+                let Some(event) = CGEvent::new_scroll_wheel_event2(None, CGScrollEventUnit::Line, 1, if notches > 0 { -1 } else { 1 }, 0, 0) else { break };
+                CGEvent::set_location(Some(&event), global);
+                let Some(ns) = NSEvent::eventWithCGEvent(&event) else { break };
+                web.scrollWheel(&ns);
+                sent = 1;
+            }
+            sent
+        }
+    }
+
+    impl Drop for Webview {
+        fn drop(&mut self) {
+            self.clip.removeFromSuperview();
+            ALIVE.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    fn open_external(url: &str) {
+        if url.starts_with("https://") || url.starts_with("http://") {
+            let _ = std::process::Command::new("open").arg(url).spawn();
+        }
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 mod native {
     //! No inline player on this platform yet: embeds open in the browser.
 

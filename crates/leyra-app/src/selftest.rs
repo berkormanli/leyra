@@ -872,8 +872,10 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
         // (`dispatch_keystroke`, in-process; nothing is sent to the OS).
         macro_rules! key {
             ($k:expr) => {{
-                // Outside any entity update: dispatching may draw the window.
-                let _ = cx.update(|window, cx| window.dispatch_keystroke(Keystroke::parse($k).expect("keystroke"), cx));
+                // Outside any entity update: dispatching may draw the window. The editor's "Mod" is
+                // Cmd on macOS (as in the web app), so the test's ctrl- shortcuts are cmd- there.
+                let k: &'static str = if cfg!(target_os = "macos") { Box::leak($k.replace("ctrl-", "cmd-").into_boxed_str()) } else { $k };
+                let _ = cx.update(|window, cx| window.dispatch_keystroke(Keystroke::parse(k).expect("keystroke"), cx));
                 exec.timer(Duration::from_millis(60)).await;
             }};
         }
@@ -980,8 +982,8 @@ pub fn start(out: String, stay: bool, window: &mut Window, cx: &mut Context<Leyr
         // the plain text), pasted with the real Ctrl+V; then Ctrl+C on a block with marks puts
         // CF_HTML back, which pastes as the same text. The user's clipboard is saved first and put
         // back after (unless they copied something meanwhile). On Linux the same goes through the
-        // X11 clipboard's text/html target.
-        #[cfg(any(windows, target_os = "linux"))]
+        // X11 clipboard's text/html target, on macOS the pasteboard's public.html.
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         {
             use crate::os_clipboard;
             let mut saved = os_clipboard::save();
