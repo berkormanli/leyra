@@ -44,7 +44,7 @@ async fn sandbox_hook(body: Body) -> ApiResult<Response> {
     let wasm = decode_wasm(body.raw("wasm"))?.ok_or_else(|| bad_request("wasm required"))?;
     let input = body.raw("input").cloned().unwrap_or(Value::Null);
     let timeout = body.raw("timeoutMs").and_then(Value::as_u64).unwrap_or(limits::TIMEOUT_MS);
-    let outcome = tokio::task::spawn_blocking(move || sandbox::run_in_sandbox(&wasm, &input, timeout)).await.map_err(crate::http::ApiError::internal)?;
+    let outcome = sandbox::run_in_worker(wasm, input, timeout).await;
     Ok(ok(serde_json::to_value(outcome)?))
 }
 

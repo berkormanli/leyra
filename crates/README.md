@@ -28,8 +28,9 @@ desktop app's own local server always uses SQLite.
 
 Files go to disk by default; a `bun-services` build defaults to S3/MinIO like the Bun server
 (`STORAGE_DRIVER` chooses either way). Plugins
-(the same .wasm modules) run in wasmi on their own thread instead of a Bun Worker, with the same
-limits (fresh sandbox per run, the same memory cap, stopped at the time budget).
+(the same .wasm modules) run like Bun's `runInSandbox`: each run on a new thread of its own (the
+Worker) that ends with the run, the same memory cap, and stopped at the time budget; the module
+itself runs in wasmi, a WebAssembly interpreter, where Bun used JavaScriptCore's.
 
 The one intended difference from the Bun web app: the desktop app starts on a screen that chooses
 between this computer (its own embedded server on SQLite, fully offline) and a remote server.

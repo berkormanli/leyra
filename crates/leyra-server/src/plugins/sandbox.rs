@@ -4,8 +4,9 @@
 //! a fresh wasmi engine/store; the instance receives only the `leyra` host ABI, its memory is
 //! created by the host (max [`limits::MAX_MEMORY_PAGES`]), and execution is metered with fuel in
 //! small slices: whenever a slice runs out the wall clock is checked, so a runaway module is
-//! stopped at the budget and nothing keeps running afterwards. Blocking: call it from
-//! `spawn_blocking`.
+//! stopped at the budget and nothing keeps running afterwards. [`run_in_worker`] is
+//! `runInSandbox`: each run on a new thread of its own (the Worker), which ends with the run, and
+//! the host's own timer at the budget, as Bun's `setTimeout` + `worker.terminate()`.
 
 use std::time::{Duration, Instant};
 
@@ -111,6 +112,25 @@ pub fn validate(wasm: &[u8]) -> bool {
 
 /// `runInSandbox`: runs a plugin module once with `input` (JSON) and a wall-clock budget. The
 /// module is re-checked against the ABI before every run.
+/// `runInSandbox`: the run on a new thread (Bun's `new Worker`), resolved with its outcome, a worker
+/// error, or a timeout at the budget, whichever comes first. The thread stops itself at the budget
+/// (fuel slices), so nothing outlives the run.
+pub async fn run_in_worker(wasm: Vec<u8>, input: Value, timeout_ms: u64) -> SandboxOutcome {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let spawned = std::thread::Builder::new().name("leyra-plugin-worker".into()).spawn(move || {
+        let _ = tx.send(run_in_sandbox(&wasm, &input, timeout_ms));
+    });
+    if let Err(e) = spawned {
+        return SandboxOutcome::failed(format!("worker error: {e}"));
+    }
+    match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
+        Ok(Ok(outcome)) => outcome,
+        // The thread ended without an outcome (it panicked): Bun's `worker.onerror`.
+        Ok(Err(_)) => SandboxOutcome::failed("worker error: the plugin worker stopped".into()),
+        Err(_) => SandboxOutcome::timeout(timeout_ms),
+    }
+}
+
 pub fn run_in_sandbox(wasm: &[u8], input: &Value, timeout_ms: u64) -> SandboxOutcome {
     let started = Instant::now();
     let deadline = started + Duration::from_millis(timeout_ms);
@@ -224,6 +244,28 @@ mod tests {
         let outcome = run_in_sandbox(&build_example_plugin(&ExampleModuleOptions { spin: true, ..Default::default() }), &json!({}), 300);
         assert_eq!(outcome.status, "timeout");
         assert!(started.elapsed() < Duration::from_millis(2000));
+    }
+
+    /// `runInSandbox`: a worker per run, resolved at the budget, and nothing left running after.
+    #[tokio::test]
+    async fn runs_each_plugin_in_its_own_worker() {
+        let threads = || std::fs::read_dir("/proc/self/task").map(|d| d.count()).ok();
+        let before = threads();
+        let started = Instant::now();
+        let spin = run_in_worker(build_example_plugin(&ExampleModuleOptions { spin: true, ..Default::default() }), json!({}), 300).await;
+        assert_eq!(spin.status, "timeout");
+        assert_eq!(spin.error.as_deref(), Some("exceeded 300ms time budget"));
+        assert!(started.elapsed() < Duration::from_millis(1500));
+        let fine = run_in_worker(build_example_plugin(&ExampleModuleOptions::default()), json!({ "event": "manual" }), 1000).await;
+        assert_eq!(fine.status, "success", "{:?}", fine.error);
+        // The runaway worker stopped itself (Linux shows the process's threads).
+        if let Some(before) = before {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while threads().unwrap() > before && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert!(threads().unwrap() <= before, "a plugin worker is still running");
+        }
     }
 
     #[test]

@@ -15,7 +15,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use super::sandbox::{self, SandboxOutcome};
+use super::sandbox;
 use crate::db::{self, json_col, optional, to_json_text};
 use crate::events::DomainEvent;
 use crate::http::{ApiResult, bad_request, conflict, not_found};
@@ -279,9 +279,7 @@ pub async fn execute(state: &AppState, plugin: &PluginRow, kind: &str, ctx: RunC
     let started = Instant::now();
     let input = state.db.call(|c| build_input(c, plugin, &manifest, kind, &ctx))?;
     let wasm = plugin.wasm.clone();
-    let outcome = tokio::task::spawn_blocking(move || sandbox::run_in_sandbox(&wasm, &input, limits::TIMEOUT_MS))
-        .await
-        .unwrap_or_else(|e| SandboxOutcome { status: "error", ok: false, result: None, emitted: vec![], logs: vec![], rejected: 0, error: Some(format!("worker error: {e}")) });
+    let outcome = sandbox::run_in_worker(wasm, input, limits::TIMEOUT_MS).await;
     let mut vars: HashMap<&str, String> = HashMap::from([("event", kind.to_string()), ("entry.id", ctx.entry_id.clone().unwrap_or_default())]);
     if let (Some(db_id), Some(entry_id)) = (ctx.db_id.as_deref().filter(|s| !s.is_empty()), ctx.entry_id.as_deref().filter(|s| !s.is_empty())) {
         let entry = state.db.call(|c| Ok(databases::get_entry(c, db_id, entry_id).ok()))?;
