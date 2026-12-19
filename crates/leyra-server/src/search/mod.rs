@@ -10,9 +10,13 @@
 //! - `search_pages_fts(title, plaintext)` and `search_entries_fts(title, text)`: external-content
 //!   FTS5 tables kept in step by triggers (unicode61 tokenizer, diacritics folded).
 //!
-//! Matching mirrors Meilisearch's defaults where it matters: every query word must match, the last
-//! one as a prefix; ranking is bm25 with titles weighted up; snippets are 24-token crops. There is
-//! no typo tolerance. `SEARCH_ENABLED` / `MEILI_*` are not used (the index is always local).
+//! - `search_pages_vocab` / `search_entries_vocab`: fts5vocab views of the indexed terms, where
+//!   typo tolerance finds the terms close to a query word.
+//!
+//! Matching mirrors Meilisearch's defaults: every query word must match, the last one as a prefix,
+//! with Meilisearch's default typo tolerance (one typo from 5 letters, two from 9; exact matches
+//! rank first); ranking is bm25 with titles weighted up; snippets are 24-token crops.
+//! `SEARCH_ENABLED` / `MEILI_*` are not used (the index is always local).
 
 pub mod indexer;
 pub mod service;
@@ -75,6 +79,8 @@ CREATE TRIGGER IF NOT EXISTS search_entries_au AFTER UPDATE ON search_entries BE
   INSERT INTO search_entries_fts (search_entries_fts, rowid, title, text) VALUES ('delete', old.rowid, old.title, old.text);
   INSERT INTO search_entries_fts (rowid, title, text) VALUES (new.rowid, new.title, new.text);
 END;
+CREATE VIRTUAL TABLE IF NOT EXISTS search_pages_vocab USING fts5vocab('search_pages_fts', 'row');
+CREATE VIRTUAL TABLE IF NOT EXISTS search_entries_vocab USING fts5vocab('search_entries_fts', 'row');
 "#;
 
 pub struct Search {

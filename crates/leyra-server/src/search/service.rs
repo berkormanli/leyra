@@ -72,10 +72,103 @@ impl AccessFilter {
 /// FTS5 query for `q`: every word must match (quoted, so no query syntax gets through), the last
 /// one as a prefix. None for a query without words (placeholder search: everything, newest first).
 fn match_expression(q: &str) -> Option<String> {
-    let mut terms: Vec<String> = q.split_whitespace().filter(|t| t.chars().any(char::is_alphanumeric)).map(|t| format!("\"{}\"", t.replace('"', "\"\""))).collect();
+    let mut terms: Vec<String> = q.split_whitespace().filter(|t| t.chars().any(char::is_alphanumeric)).map(quote).collect();
     let last = terms.last_mut()?;
     last.push('*');
     Some(terms.join(" "))
+}
+
+fn quote(term: &str) -> String {
+    format!("\"{}\"", term.replace('"', "\"\""))
+}
+
+/// Meilisearch's default `minWordSizeForTypos`: one typo from 5 letters, two from 9.
+fn typo_budget(word: &[char]) -> usize {
+    match word.len() {
+        n if n >= 9 => 2,
+        n if n >= 5 => 1,
+        _ => 0,
+    }
+}
+
+/// Typos between a query word and a term, as Meilisearch counts them: a missing, extra or wrong
+/// letter, or two neighbours swapped, is one typo (optimal string alignment distance); a typo on
+/// the first letter counts as two. None above `max`.
+fn typos(a: &[char], b: &[char], max: usize) -> Option<usize> {
+    if a.len().abs_diff(b.len()) > max {
+        return None;
+    }
+    let (n, m) = (a.len(), b.len());
+    let mut d = vec![vec![0usize; m + 1]; n + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for j in 0..=m {
+        d[0][j] = j;
+    }
+    for i in 1..=n {
+        for j in 1..=m {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut v = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                v = v.min(d[i - 2][j - 2] + 1);
+            }
+            d[i][j] = v;
+        }
+    }
+    let mut t = d[n][m];
+    if t > 0 && a.first() != b.first() {
+        t += 1;
+    }
+    (t <= max).then_some(t)
+}
+
+/// Indexed terms within the typo budget of `word` (closest first, at most 10, never the word
+/// itself). For the last query word, a prefix, a term's start is compared and returned.
+fn typo_variants(c: &Connection, vocab: &str, word: &str, prefix: bool) -> rusqlite::Result<Vec<String>> {
+    let w: Vec<char> = word.to_lowercase().chars().collect();
+    let max = typo_budget(&w);
+    if max == 0 || !w.iter().all(|c| c.is_alphanumeric()) {
+        return Ok(Vec::new());
+    }
+    let (lo, hi) = (w.len() - max, if prefix { i64::MAX as usize } else { w.len() + max });
+    let mut stmt = c.prepare_cached(&format!("SELECT term FROM {vocab} WHERE length(term) BETWEEN ?1 AND ?2"))?;
+    let terms = stmt.query_map(rusqlite::params![lo as i64, hi as i64], |r| r.get::<_, String>(0))?;
+    let mut found: Vec<(usize, String)> = Vec::new();
+    for term in terms {
+        let t: Vec<char> = term?.chars().collect();
+        let best = if prefix {
+            (lo..=(w.len() + max).min(t.len())).filter_map(|k| typos(&w, &t[..k], max).map(|n| (n, k))).min()
+        } else {
+            typos(&w, &t, max).map(|n| (n, t.len()))
+        };
+        if let Some((n, k)) = best.filter(|(n, _)| *n > 0) {
+            let v: String = t[..k].iter().collect();
+            if !found.iter().any(|(_, f)| *f == v) {
+                found.push((n, v));
+            }
+        }
+    }
+    found.sort();
+    found.truncate(10);
+    Ok(found.into_iter().map(|(_, v)| v).collect())
+}
+
+/// `match_expression` with each word widened to the indexed terms a typo away, or None when no
+/// word has any (the exact expression is all there is).
+fn typo_expression(c: &Connection, kind: &Kind, q: &str) -> rusqlite::Result<Option<String>> {
+    let words: Vec<&str> = q.split_whitespace().filter(|t| t.chars().any(char::is_alphanumeric)).collect();
+    let mut widened = false;
+    let mut parts = Vec::with_capacity(words.len());
+    for (i, word) in words.iter().enumerate() {
+        let last = i + 1 == words.len();
+        let star = if last { "*" } else { "" };
+        let variants = typo_variants(c, kind.vocab, word, last)?;
+        widened |= !variants.is_empty();
+        let mut alts: Vec<String> = std::iter::once(word.to_string()).chain(variants).map(|t| format!("{}{star}", quote(&t))).collect();
+        parts.push(if alts.len() > 1 { format!("({})", alts.join(" OR ")) } else { alts.remove(0) });
+    }
+    Ok(widened.then(|| parts.join(" AND ")))
 }
 
 /// JS `.slice(0, n)` on UTF-16 units (without splitting a surrogate pair).
@@ -112,16 +205,36 @@ fn score(rank: Option<f64>) -> f64 {
 struct Kind {
     table: &'static str,
     fts: &'static str,
+    vocab: &'static str,
     body: &'static str,
     /// Extra selected columns (after id, workspace_id, title, updated_at).
     extra: &'static str,
 }
 
-const PAGES: Kind = Kind { table: "search_pages", fts: "search_pages_fts", body: "plaintext", extra: "icon" };
-const ENTRIES: Kind = Kind { table: "search_entries", fts: "search_entries_fts", body: "text", extra: "db_id, db_name" };
+const PAGES: Kind = Kind { table: "search_pages", fts: "search_pages_fts", vocab: "search_pages_vocab", body: "plaintext", extra: "icon" };
+const ENTRIES: Kind = Kind { table: "search_entries", fts: "search_entries_fts", vocab: "search_entries_vocab", body: "text", extra: "db_id, db_name" };
 
-/// One index: (hits as JSON, estimated total).
-fn search_index(c: &Connection, kind: &Kind, q: Option<&str>, filter: &AccessFilter, limit: i64, offset: i64) -> rusqlite::Result<(Vec<Value>, i64)> {
+/// One index: (hits as JSON, estimated total). With typo tolerance, documents matching the words
+/// exactly come first (Meilisearch's "typo" ranking rule), then those that match only with typos.
+fn search_index(c: &Connection, kind: &Kind, q: Option<&str>, raw: &str, filter: &AccessFilter, limit: i64, offset: i64) -> rusqlite::Result<(Vec<Value>, i64)> {
+    let typo = match q {
+        Some(_) => typo_expression(c, kind, raw)?,
+        None => None,
+    };
+    let Some(typo) = typo else { return run_index(c, kind, q, filter, limit, offset) };
+    let (exact, _) = run_index(c, kind, q, filter, limit + offset, 0)?;
+    let (widened, total) = run_index(c, kind, Some(&typo), filter, limit + offset, 0)?;
+    let mut hits = exact;
+    for mut hit in widened {
+        if !hits.iter().any(|h| h["id"] == hit["id"]) {
+            hit["score"] = json!(hit["score"].as_f64().unwrap_or(0.) / 2.);
+            hits.push(hit);
+        }
+    }
+    Ok((hits.into_iter().skip(offset as usize).take(limit as usize).collect(), total))
+}
+
+fn run_index(c: &Connection, kind: &Kind, q: Option<&str>, filter: &AccessFilter, limit: i64, offset: i64) -> rusqlite::Result<(Vec<Value>, i64)> {
     let (where_sql, mut params) = filter.sql("d");
     let (from, sql_where, snippet, rank, order) = match q {
         Some(expr) => {
@@ -194,8 +307,8 @@ pub fn query(state: &AppState, user_id: &str, q: &str, workspace_id: Option<&str
     let expr = match_expression(q);
     let result = state.db.call(|c| {
         state.search.ensure(c)?;
-        let pages = page_filter.as_ref().map(|f| search_index(c, &PAGES, expr.as_deref(), f, limit, offset)).transpose()?;
-        let entries = entry_filter.as_ref().map(|f| search_index(c, &ENTRIES, expr.as_deref(), f, limit, offset)).transpose()?;
+        let pages = page_filter.as_ref().map(|f| search_index(c, &PAGES, expr.as_deref(), q, f, limit, offset)).transpose()?;
+        let entries = entry_filter.as_ref().map(|f| search_index(c, &ENTRIES, expr.as_deref(), q, f, limit, offset)).transpose()?;
         Ok((pages, entries))
     });
     let Ok((pages, entries)) = result else {
@@ -339,6 +452,43 @@ mod tests {
         assert!(ids(&query(&st, &alice, "unicorn", None, None, None).unwrap()).is_empty());
         st.db.call(|c| Ok(c.execute("DELETE FROM db_entries WHERE id = ?1", [&entry])?)).unwrap();
         assert!(ids(&query(&st, &alice, "striped", None, None, None).unwrap()).is_empty());
+    }
+
+    #[test]
+    fn counts_typos_like_meilisearch() {
+        let w = |s: &str| s.chars().collect::<Vec<char>>();
+        assert_eq!(typos(&w("metting"), &w("meeting"), 1), Some(1));
+        assert_eq!(typos(&w("meetnig"), &w("meeting"), 1), Some(1)); // a swap is one typo
+        assert_eq!(typos(&w("neeting"), &w("meeting"), 1), None); // the first letter counts twice
+        assert_eq!(typos(&w("neeting"), &w("meeting"), 2), Some(2));
+        assert_eq!(typos(&w("mtng"), &w("meeting"), 2), None);
+        assert_eq!(typo_budget(&w("zebr")), 0);
+        assert_eq!(typo_budget(&w("zebra")), 1);
+        assert_eq!(typo_budget(&w("quarterly")), 2);
+    }
+
+    #[test]
+    fn tolerates_typos_and_ranks_exact_matches_first() {
+        let st = state();
+        let (alice, ws) = seed(&st, "alice");
+        let exact = page(&st, &ws, "Metting room", "");
+        let meeting = page(&st, &ws, "Weekly meeting notes", "the quarterly review");
+        let _other = page(&st, &ws, "Garden", "tomatoes");
+        // One typo in a 7-letter word; the exact spelling (also indexed) ranks first.
+        assert_eq!(ids(&query(&st, &alice, "metting", None, None, None).unwrap()), [exact.clone(), meeting.clone()]);
+        // A swap, two typos in a long word, and a misspelt prefix.
+        assert_eq!(ids(&query(&st, &alice, "weekly meetnig", None, None, None).unwrap()), [meeting.clone()]);
+        assert_eq!(ids(&query(&st, &alice, "qaurtrely", None, None, None).unwrap()), [meeting.clone()]);
+        assert_eq!(ids(&query(&st, &alice, "reveiw", None, None, None).unwrap()), [meeting.clone()]);
+        assert_eq!(ids(&query(&st, &alice, "the quartel", None, None, None).unwrap()), [meeting.clone()]);
+        // Short words get no typos; a typo on the first letter costs two.
+        assert!(ids(&query(&st, &alice, "gardn", None, None, None).unwrap()).contains(&_other));
+        assert!(ids(&query(&st, &alice, "tomatos", None, None, None).unwrap()).contains(&_other));
+        assert!(ids(&query(&st, &alice, "zarden", None, None, None).unwrap()).is_empty());
+        assert!(ids(&query(&st, &alice, "gxrd room", None, None, None).unwrap()).is_empty());
+        // Pagination runs over the merged list.
+        assert_eq!(ids(&query(&st, &alice, "metting", None, Some(1), Some(1)).unwrap()), [meeting]);
+        assert_eq!(query(&st, &alice, "metting", None, None, None).unwrap()["total"], json!(2));
     }
 
     #[test]

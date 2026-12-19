@@ -19,8 +19,8 @@ The standalone server reads the Bun backend's environment variables (`API_PORT`,
 `JWT_SECRET`, `SMTP_*`, `STORAGE_DRIVER`, `MINIO_*`, `LEYRA_WEB_DIR`, ...). Data goes to
 `LEYRA_DATA_DIR` (default `leyra-data/`: `leyra.db` + `files/`). Set a real `JWT_SECRET` in production.
 
-Differences from the Bun version: SQLite instead of Postgres, SQLite FTS5 instead of Meilisearch (no
-typo tolerance), disk storage by default (S3/MinIO still supported), plugins run in wasmi. Desktop:
+Differences from the Bun version: SQLite instead of Postgres, SQLite FTS5 instead of Meilisearch (with
+Meilisearch's default typo tolerance), disk storage by default (S3/MinIO still supported), plugins run in wasmi. Desktop:
 no native title bar. HTML paste/copy goes through the system clipboard (CF_HTML on Windows, the X11
 `text/html` target, the pasteboard's `public.html` on macOS). Video embeds play inline in a web view
 created on play (WebView2, WebKitGTK, WKWebView). On Linux the app runs on X11; under Wayland it uses XWayland unless `LEYRA_WAYLAND=1` (videos then open in the
